@@ -3,7 +3,7 @@
 //  - le maillage (façon Obsidian) : [[Titre]] dans le texte crée un lien, sans rien déplacer.
 // Les tâches affichées dans une note sont les mêmes objets que dans la to-do : un seul état, partout.
 
-import { $, h, NOTE_SVG } from './ui.js';
+import { $, h, NOTE_SVG, LINK_SVG } from './ui.js';
 import { renderBody, linkedTitles, LINK_RE } from './render.js';
 
 const OPEN_KEY = 'cap.notes.open';
@@ -133,9 +133,37 @@ export function initNotes({ state, store, taskRow, refresh, show }) {
     $('note-body').hidden = !showEditor;
     $('note-view').hidden = showEditor;
     if (!showEditor) {
-      $('note-view').replaceChildren(...renderBody(note.body, { resolve: byName, onLink: followLink }));
+      $('note-view').replaceChildren(...renderBody(note.body, {
+        resolve: byName,
+        onLink: followLink,
+        isChild: (target) => parentOf(target) === note.id,
+      }));
     }
+    renderChildren(note, showEditor);
     grow();
+  }
+
+  // Sous-pages : celles déjà citées dans le texte n'y sont pas répétées.
+  // Pendant l'écriture, le texte mis en forme est masqué : on les montre donc toutes.
+  function renderChildren(note, all) {
+    const cited = new Set(all ? [] : linkedTitles(note.body));
+    const kids = childrenOf(note.id);
+    const rest = kids.filter((k) => !cited.has(k.title.trim().toLowerCase()));
+    $('note-children-title').textContent = rest.length < kids.length ? 'Autres sous-pages' : 'Sous-pages';
+    $('note-children-title').hidden = !rest.length;
+    $('note-children').replaceChildren(
+      rest.length
+        ? h('div', { class: 'card' }, rest.map((k) => {
+            const n = childrenOf(k.id).length;
+            return h('button', { class: 'page-row', onclick: () => go(k.id) },
+              h('span', { class: 'tree-icon page', html: NOTE_SVG }),
+              h('span', { class: 'tree-name' + (k.title ? '' : ' untitled') }, name(k)),
+              n > 0 && h('span', { class: 'badge' }, String(n)),
+              h('span', { class: 'go' }, '›'),
+            );
+          }))
+        : '',
+    );
   }
 
   function startEditing() {
@@ -163,22 +191,6 @@ export function initNotes({ state, store, taskRow, refresh, show }) {
     if (!dirty && document.activeElement !== $('note-title')) $('note-title').value = note.title;
     renderText(note);
 
-    // Sous-pages
-    const kids = childrenOf(note.id);
-    $('note-children').replaceChildren(
-      kids.length
-        ? h('div', { class: 'card' }, kids.map((k) => {
-            const n = childrenOf(k.id).length;
-            return h('button', { class: 'page-row', onclick: () => go(k.id) },
-              h('span', { class: 'tree-icon', html: NOTE_SVG }),
-              h('span', { class: 'tree-name' + (k.title ? '' : ' untitled') }, name(k)),
-              n > 0 && h('span', { class: 'badge' }, String(n)),
-              h('span', { class: 'go' }, '›'),
-            );
-          }))
-        : '',
-    );
-
     // Tâches liées
     const tasks = tasksOf(note.id).sort((a, b) =>
       Number(a.done) - Number(b.done) || a.created_at.localeCompare(b.created_at));
@@ -195,7 +207,7 @@ export function initNotes({ state, store, taskRow, refresh, show }) {
     $('note-backlinks').replaceChildren(
       h('div', { class: 'card' }, back.map((b) =>
         h('button', { class: 'page-row', onclick: () => go(b.id) },
-          h('span', { class: 'tree-icon', html: NOTE_SVG }),
+          h('span', { class: 'tree-icon link', html: LINK_SVG }),
           h('span', { class: 'tree-name' }, name(b)),
           h('span', { class: 'go' }, '›'),
         ))),

@@ -1,7 +1,7 @@
 // Affichage du texte d'une note : mise en forme légère (titres, listes, gras, italique)
 // et liens [[Nom d'une note]]. Tout est construit en éléments, jamais en HTML brut.
 
-import { h } from './ui.js';
+import { h, NOTE_SVG } from './ui.js';
 
 // Titres cités dans un texte sous la forme [[Titre]] ou [[Titre|texte affiché]].
 export const LINK_RE = /\[\[([^\[\]\n|]+)(?:\|([^\[\]\n]+))?\]\]/g;
@@ -21,12 +21,14 @@ function inline(text, ctx) {
     if (m[1]) {
       const [title, alias] = tok.slice(2, -2).split('|').map((x) => x.trim());
       const target = ctx.resolve(title);
+      // Deux apparences : une sous-page de la note (rangement) ou un lien vers ailleurs (maillage).
+      const isPage = target && ctx.isChild?.(target);
       out.push(h('button', {
         type: 'button',
-        class: 'wikilink' + (target ? '' : ' ghost-link'),
+        class: 'wikilink' + (isPage ? ' page-link' : '') + (target ? '' : ' ghost-link'),
         title: target ? '' : "Cette note n'existe pas encore : touche pour la créer",
         onclick: (e) => { e.stopPropagation(); ctx.onLink(title, target); },
-      }, alias || title));
+      }, isPage && h('span', { class: 'wl-icon', html: NOTE_SVG }), alias || title));
     } else if (m[2]) {
       out.push(h('strong', {}, tok.slice(2, -2)));
     } else if (m[3]) {

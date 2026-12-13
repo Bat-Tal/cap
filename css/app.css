@@ -378,3 +378,22 @@ button:disabled { opacity: .5; }
 #note-children:empty + .add-line, #note-tasks:empty + .note-add { margin-top: 0; }
 .place { margin-top: 28px; }
 .note-body[hidden], .note-view[hidden], .suggest[hidden] { display: none; }
+
+/* ---------- Page (rangement) ou lien (maillage) : deux couleurs ---------- */
+:root { --link: #c0267f; }
+@media (prefers-color-scheme: dark) { :root { --link: #ff7cc6; } }
+/* Lien dynamique vers une autre note : rose, souligné en pointillés, comme un lien hypertexte. */
+.wikilink {
+  color: var(--link); background: none; padding: 0; border-radius: 0; font-weight: 600;
+  text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px;
+}
+.wikilink.ghost-link { color: var(--muted); border: 0; font-weight: 500; text-decoration-style: dashed; }
+/* Sous-page citée dans le texte : pastille bleue avec l'icône de page, comme dans l'arbre. */
+.wikilink.page-link {
+  color: var(--accent); text-decoration: none; font-weight: 600;
+  background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: 6px; padding: 1px 7px 1px 5px;
+}
+.wl-icon { display: inline-flex; vertical-align: -1px; margin-right: 4px; }
+.tree-icon.page { color: var(--accent); }
+.tree-icon.link { color: var(--link); }
+.group-title[hidden] { display: none; }
