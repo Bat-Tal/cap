@@ -91,6 +91,26 @@
     </header>
     <main>
       <div id="notes-list"></div>
+    </main>
+  </section>
+
+  <!-- Écran Réglages -->
+  <section class="screen" id="screen-settings" hidden>
+    <header class="top">
+      <div class="top-row"><h1>Réglages</h1></div>
+    </header>
+    <main>
+      <div class="group-title">Notifications</div>
+      <div class="card set-card" id="set-push"></div>
+      <p class="hint">Un rappel arrive à l'heure choisie sur une tâche, même si l'app est fermée. À activer sur chaque appareil.</p>
+
+      <div id="set-digest-wrap">
+        <div class="group-title">Récap du matin</div>
+        <div class="card set-card field" id="set-digest"></div>
+        <p class="hint">Une notification par jour avec le nombre de tâches du jour et en retard. Rien n'est envoyé s'il n'y a rien à faire.</p>
+      </div>
+
+      <div class="group-title">Compte</div>
       <button id="logout" class="ghost logout" hidden>Se déconnecter</button>
     </main>
   </section>
@@ -146,6 +166,10 @@
       <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z M14 3v4h4 M9 12h6 M9 16h6" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/></svg>
       Notes
     </button>
+    <button data-screen="settings">
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9z M10 20a2 2 0 0 0 4 0" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/></svg>
+      Réglages
+    </button>
   </nav>
 
   <!-- Fiche d'édition d'une tâche -->
@@ -167,6 +191,22 @@
           <button type="button" id="e-due-clear" class="ghost">Aucune</button>
         </div>
       </label>
+      <div class="two">
+        <label class="field">
+          <span>Rappel à</span>
+          <input id="e-time" type="time">
+        </label>
+        <label class="field">
+          <span>Répéter</span>
+          <select id="e-repeat">
+            <option value="">Jamais</option>
+            <option value="daily">Tous les jours</option>
+            <option value="weekly">Toutes les semaines</option>
+            <option value="monthly">Tous les mois</option>
+            <option value="yearly">Tous les ans</option>
+          </select>
+        </label>
+      </div>
       <label class="field">
         <span>Détail</span>
         <textarea id="e-notes" rows="3" placeholder="Précisions, lien, référence…"></textarea>

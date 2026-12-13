@@ -67,10 +67,10 @@ export const local = {
     return load(TASKS);
   },
 
-  async add({ title, domain = 'perso', due = null, notes = '', note_id = null }) {
+  async add({ title, domain = 'perso', due = null, notes = '', note_id = null, remind_at = null, repeat = null }) {
     const task = {
       id: crypto.randomUUID(),
-      title, domain, due, notes, note_id,
+      title, domain, due, notes, note_id, remind_at, repeat, reminded_at: null,
       done: false, done_at: null,
       created_at: now(), updated_at: now(),
     };

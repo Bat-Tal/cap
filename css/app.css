@@ -397,3 +397,19 @@ button:disabled { opacity: .5; }
 .tree-icon.page { color: var(--accent); }
 .tree-icon.link { color: var(--link); }
 .group-title[hidden] { display: none; }
+
+/* ---------- Rappels et réglages ---------- */
+.tabbar { grid-template-columns: repeat(3, 1fr); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.field input[type="time"] {
+  border: 1px solid var(--line); border-radius: 12px; background: var(--bg);
+  padding: 0 14px; outline: none; height: 48px; width: 100%;
+}
+.bell { margin-left: 6px; white-space: nowrap; }
+.set-card { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.set-card select { background: var(--bg); }
+.set-state { margin: 0; color: var(--muted); }
+.set-state.ok { color: var(--text); font-weight: 600; }
+.set-card .ghost { min-height: 44px; }
+.hint { margin: 8px 4px 0; }
+#set-digest-wrap[hidden] { display: none; }

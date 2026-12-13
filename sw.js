@@ -1,7 +1,8 @@
-// Garde une copie des fichiers de l'app pour qu'elle s'ouvre même avec un réseau capricieux.
-// Réseau d'abord : on a toujours la dernière version quand on est en ligne.
-// Les données (Supabase) ne passent pas par ici.
-const CACHE = 'cap-v1';
+// 1. Garde une copie des fichiers de l'app pour qu'elle s'ouvre même avec un réseau capricieux.
+//    Réseau d'abord : on a toujours la dernière version quand on est en ligne.
+//    Les données (Supabase) ne passent pas par ici.
+// 2. Reçoit les notifications envoyées par Supabase et les affiche, même app fermée.
+const CACHE = 'cap-v2';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => {
@@ -25,5 +26,29 @@ self.addEventListener('fetch', (event) => {
         return response;
       })
       .catch(() => caches.match(request, { ignoreSearch: true })),
+  );
+});
+
+self.addEventListener('push', (event) => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch { /* message sans contenu lisible */ }
+  event.waitUntil(
+    self.registration.showNotification(data.title || 'Cap', {
+      body: data.body || '',
+      icon: 'icons/icon-192.png',
+      badge: 'icons/icon-192.png',
+      tag: data.tag,
+    }),
+  );
+});
+
+// Un tap sur la notification ramène l'app au premier plan, ou l'ouvre.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      const open = list.find((c) => c.url.startsWith(self.registration.scope));
+      return open ? open.focus() : self.clients.openWindow(self.registration.scope);
+    }),
   );
 });

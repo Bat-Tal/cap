@@ -45,3 +45,29 @@ export function label(iso) {
 export function longLabel(iso) {
   return cap(fmtLong.format(fromISO(iso)));
 }
+
+// Prochaine échéance d'une tâche qui se répète.
+export function shift(iso, repeat) {
+  const d = fromISO(iso);
+  if (repeat === 'daily') d.setDate(d.getDate() + 1);
+  else if (repeat === 'weekly') d.setDate(d.getDate() + 7);
+  else {
+    const day = d.getDate();
+    d.setDate(1);
+    if (repeat === 'yearly') d.setFullYear(d.getFullYear() + 1);
+    else d.setMonth(d.getMonth() + 1);
+    // Un 31 devient le dernier jour du mois quand le mois suivant est plus court.
+    const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    d.setDate(Math.min(day, last));
+  }
+  return toISO(d);
+}
+
+// Heure locale « HH:MM » d'un instant enregistré.
+export function timeOf(isoDateTime) {
+  const d = new Date(isoDateTime);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+// Instant correspondant à une date et une heure locales.
+export const at = (iso, time) => new Date(`${iso}T${time}`).toISOString();

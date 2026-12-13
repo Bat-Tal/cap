@@ -100,3 +100,52 @@ alter table public.notes
   add column if not exists parent_id uuid references public.notes (id) on delete set null;
 
 create index if not exists notes_parent on public.notes (parent_id);
+
+-- Rappels et notifications. À exécuter une fois dans Supabase : SQL Editor > New query > Run.
+
+-- 1. Une tâche peut avoir une heure de rappel et se répéter.
+alter table public.tasks
+  add column if not exists remind_at   timestamptz,
+  add column if not exists reminded_at timestamptz,
+  add column if not exists repeat      text check (repeat in ('daily', 'weekly', 'monthly', 'yearly'));
+
+create index if not exists tasks_to_remind on public.tasks (remind_at)
+  where remind_at is not null and reminded_at is null and done = false;
+
+-- 2. Les appareils abonnés aux notifications.
+create table if not exists public.push_subscriptions (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  endpoint    text not null unique,
+  p256dh      text not null,
+  auth        text not null,
+  created_at  timestamptz not null default now()
+);
+
+alter table public.push_subscriptions enable row level security;
+
+drop policy if exists "abonnements: propriétaire uniquement" on public.push_subscriptions;
+create policy "abonnements: propriétaire uniquement" on public.push_subscriptions
+  for all to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
+
+-- 3. Les réglages (heure du récap du matin).
+create table if not exists public.user_settings (
+  user_id      uuid primary key default auth.uid() references auth.users (id) on delete cascade,
+  digest_hour  smallint check (digest_hour between 0 and 23),
+  last_digest  date
+);
+
+alter table public.user_settings enable row level security;
+
+drop policy if exists "réglages: propriétaire uniquement" on public.user_settings;
+create policy "réglages: propriétaire uniquement" on public.user_settings
+  for all to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
+
+-- 4. Droits : l'utilisateur connecté sur ses propres lignes, et la fonction d'envoi côté serveur.
+grant select, insert, update, delete on public.push_subscriptions, public.user_settings to authenticated;
+grant select, insert, update, delete
+  on public.tasks, public.notes, public.push_subscriptions, public.user_settings to service_role;

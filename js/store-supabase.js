@@ -63,6 +63,30 @@ export const auth = {
   },
 };
 
+// Notifications : abonnement de l'appareil, réglages, envoi de test.
+export const push = {
+  save(sub) {
+    const j = sub.toJSON();
+    return sb.from('push_subscriptions')
+      .upsert({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth }, { onConflict: 'endpoint' });
+  },
+  remove(endpoint) {
+    return sb.from('push_subscriptions').delete().eq('endpoint', endpoint);
+  },
+  async settings() {
+    const { data, error } = await sb.from('user_settings').select('*').maybeSingle();
+    if (error) throw error;
+    return data;
+  },
+  async setDigest(hour) {
+    const { data } = await sb.auth.getUser();
+    return sb.from('user_settings').upsert({ user_id: data.user.id, digest_hour: hour }, { onConflict: 'user_id' });
+  },
+  test() {
+    return sb.functions.invoke('send-reminders', { body: { test: true } });
+  },
+};
+
 export const remote = {
   onError(fn) { errorHandler = fn; },
   onChange(fn) { changeHandler = fn; },
@@ -85,9 +109,11 @@ export const remote = {
     return tasks;
   },
 
-  async add({ title, domain = 'perso', due = null, notes: detail = '', note_id = null }) {
+  async add({ title, domain = 'perso', due = null, notes: detail = '', note_id = null, remind_at = null, repeat = null }) {
     const row = { id: crypto.randomUUID(), title, domain, due, notes: detail, note_id };
-    const task = { ...row, done: false, done_at: null, created_at: now(), updated_at: now() };
+    if (remind_at) row.remind_at = remind_at;
+    if (repeat) row.repeat = repeat;
+    const task = { ...row, remind_at, repeat, reminded_at: null, done: false, done_at: null, created_at: now(), updated_at: now() };
     tasks = [...tasks, task];
     send(() => sb.from('tasks').insert(row));
     return task;

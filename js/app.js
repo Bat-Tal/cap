@@ -1,5 +1,6 @@
-import { store, auth, isLocal, DOMAINS } from './store.js';
-import { today, addDays, label, longLabel } from './dates.js';
+import { store, auth, push, isLocal, DOMAINS } from './store.js';
+import { today, addDays, label, longLabel, shift, timeOf, at } from './dates.js';
+import { initSettings } from './settings.js';
 import { confetti, party, streak, doneDay, winLine } from './fun.js';
 import { $, h, CHECK_SVG, NOTE_SVG } from './ui.js';
 import { initNotes } from './notes.js';
@@ -43,6 +44,8 @@ function taskRow(task, { showDate = true, showNote = true, stay = false } = {}) 
         domainLabel(task.domain),
         showDate && task.due && h('span', { class: 'sep' }),
         showDate && task.due && h('span', { class: late ? 'late' : '' }, label(task.due)),
+        !task.done && task.remind_at && h('span', { class: 'bell' }, '🔔 ' + timeOf(task.remind_at)),
+        !task.done && task.repeat && h('span', { class: 'bell', title: 'Se répète' }, '↻'),
       ),
       note && h('button', {
         class: 'note-link', type: 'button',
@@ -191,7 +194,7 @@ const leftToday = () => state.tasks.filter((x) => !x.done && x.due && x.due <= t
 
 function show(screen) {
   state.screen = screen;
-  for (const s of ['login', 'tasks', 'notes', 'note']) $('screen-' + s).hidden = s !== screen;
+  for (const s of ['login', 'tasks', 'notes', 'note', 'settings']) $('screen-' + s).hidden = s !== screen;
   $('tabbar').hidden = screen === 'login';
   if (screen === 'login') return;
   for (const b of $('tabbar').children) {
@@ -203,6 +206,7 @@ function show(screen) {
 function renderScreen() {
   if (state.screen === 'tasks') renderTasks();
   else if (state.screen === 'notes') notes.renderList();
+  else if (state.screen === 'settings') settings.render();
   else notes.renderTasks();
 }
 
@@ -216,6 +220,15 @@ async function toggle(task, btn, stay = false) {
   const finishing = !task.done;
   const before = leftToday();
   await store.update(task.id, { done: finishing });
+  // Une tâche qui se répète : la suivante est créée dès qu'on coche celle-ci.
+  if (finishing && task.repeat) {
+    const due = shift(task.due ?? today(), task.repeat);
+    await store.add({
+      title: task.title, domain: task.domain, notes: task.notes, note_id: task.note_id,
+      due, repeat: task.repeat,
+      remind_at: task.remind_at ? at(due, timeOf(task.remind_at)) : null,
+    });
+  }
   if (finishing && btn) {
     // On laisse le temps de savourer : coche qui rebondit, confettis, puis la ligne s'en va.
     const r = btn.getBoundingClientRect();
@@ -296,6 +309,8 @@ function openSheet(task) {
   $('e-title').value = task.title;
   $('e-due').value = task.due ?? '';
   $('e-notes').value = task.notes ?? '';
+  $('e-time').value = task.remind_at ? timeOf(task.remind_at) : '';
+  $('e-repeat').value = task.repeat ?? '';
   const sorted = [...state.notes].sort((a, b) => (a.title || '').localeCompare(b.title || '', 'fr'));
   $('e-note').replaceChildren(
     h('option', { value: '' }, 'Aucune'),
@@ -323,13 +338,26 @@ function setupSheet() {
     e.preventDefault();
     const title = $('e-title').value.trim();
     if (!title) return;
-    await store.update(state.editing, {
+    // Un rappel a besoin d'un jour : sans échéance, on prend aujourd'hui.
+    const time = $('e-time').value;
+    const due = $('e-due').value || (time ? today() : null);
+    const remind_at = time ? at(due, time) : null;
+    const before = state.tasks.find((x) => x.id === state.editing);
+    const patch = {
       title,
       domain: state.editDomain,
-      due: $('e-due').value || null,
+      due,
       notes: $('e-notes').value.trim(),
       note_id: $('e-note').value || null,
-    });
+    };
+    // Ces champs ne sont envoyés que s'ils changent, pour rester compatible avec une base pas encore à jour.
+    if ((before?.remind_at ?? null) !== remind_at && !(before?.remind_at && remind_at && +new Date(before.remind_at) === +new Date(remind_at))) {
+      patch.remind_at = remind_at;
+      patch.reminded_at = null;
+    }
+    const repeat = $('e-repeat').value || null;
+    if ((before?.repeat ?? null) !== repeat) patch.repeat = repeat;
+    await store.update(state.editing, patch);
     sheet.close();
     await refresh();
   });
@@ -338,6 +366,7 @@ function setupSheet() {
 // ---------- Démarrage ----------
 
 const notes = initNotes({ state, store, taskRow, refresh, show });
+const settings = initSettings({ push, isLocal, toast });
 
 $('segments').addEventListener('click', (e) => {
   const view = e.target.closest('button')?.dataset.view;
