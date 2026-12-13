@@ -1,0 +1,138 @@
+// Données dans Supabase.
+// Principe : une copie en mémoire sert à l'affichage, donc l'app réagit tout de suite ;
+// chaque modification est envoyée à Supabase en arrière-plan, dans l'ordre.
+
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+let tasks = [];
+let notes = [];
+let errorHandler = () => {};
+let changeHandler = () => {};
+let queue = Promise.resolve();
+let channel = null;
+
+const now = () => new Date().toISOString();
+
+// Envoie une écriture à la suite des précédentes. En cas d'échec, on prévient et on relit la base.
+function send(op) {
+  queue = queue
+    .then(op)
+    .then(({ error }) => { if (error) throw error; })
+    .catch(async (error) => {
+      console.error(error);
+      errorHandler(error);
+      try { await remote.sync(); changeHandler(); } catch { /* hors ligne : on réessaiera au retour */ }
+    });
+  return queue;
+}
+
+// Écoute les modifications faites depuis un autre appareil.
+function listen() {
+  if (channel) return;
+  let timer = null;
+  const changed = () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      await queue; // on laisse d'abord partir nos propres écritures
+      try { await remote.sync(); changeHandler(); } catch { /* sans gravité */ }
+    }, 400);
+  };
+  channel = sb
+    .channel('cap-sync')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, changed)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'notes' }, changed)
+    .subscribe();
+}
+
+export const auth = {
+  async session() {
+    const { data } = await sb.auth.getSession();
+    return data.session;
+  },
+  async signIn(email, password) {
+    const { error } = await sb.auth.signInWithPassword({ email, password });
+    return error;
+  },
+  async signOut() {
+    if (channel) { await sb.removeChannel(channel); channel = null; }
+    tasks = [];
+    notes = [];
+    await sb.auth.signOut();
+  },
+};
+
+export const remote = {
+  onError(fn) { errorHandler = fn; },
+  onChange(fn) { changeHandler = fn; },
+
+  // Relit tout depuis Supabase.
+  async sync() {
+    const [t, n] = await Promise.all([
+      sb.from('tasks').select('*'),
+      sb.from('notes').select('*'),
+    ]);
+    if (t.error) throw t.error;
+    if (n.error) throw n.error;
+    tasks = t.data;
+    notes = n.data;
+    listen();
+  },
+
+  // ----- Tâches -----
+  async list() {
+    return tasks;
+  },
+
+  async add({ title, domain = 'perso', due = null, notes: detail = '', note_id = null }) {
+    const row = { id: crypto.randomUUID(), title, domain, due, notes: detail, note_id };
+    const task = { ...row, done: false, done_at: null, created_at: now(), updated_at: now() };
+    tasks = [...tasks, task];
+    send(() => sb.from('tasks').insert(row));
+    return task;
+  },
+
+  async update(id, patch) {
+    const task = tasks.find((t) => t.id === id);
+    if (!task) return null;
+    const full = { ...patch };
+    if ('done' in patch) full.done_at = patch.done ? now() : null;
+    Object.assign(task, full, { updated_at: now() });
+    send(() => sb.from('tasks').update(full).eq('id', id));
+    return task;
+  },
+
+  async remove(id) {
+    tasks = tasks.filter((t) => t.id !== id);
+    send(() => sb.from('tasks').delete().eq('id', id));
+  },
+
+  // ----- Notes -----
+  async listNotes() {
+    return notes;
+  },
+
+  async addNote({ title = '', body = '' } = {}) {
+    const row = { id: crypto.randomUUID(), title, body };
+    const note = { ...row, created_at: now(), updated_at: now() };
+    notes = [...notes, note];
+    send(() => sb.from('notes').insert(row));
+    return note;
+  },
+
+  async updateNote(id, patch) {
+    const note = notes.find((n) => n.id === id);
+    if (!note) return null;
+    Object.assign(note, patch, { updated_at: now() });
+    send(() => sb.from('notes').update(patch).eq('id', id));
+    return note;
+  },
+
+  // Supprimer une note ne supprime pas ses tâches : la base les détache (note_id remis à vide).
+  async removeNote(id) {
+    notes = notes.filter((n) => n.id !== id);
+    for (const t of tasks) if (t.note_id === id) t.note_id = null;
+    send(() => sb.from('notes').delete().eq('id', id));
+  },
+};

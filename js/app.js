@@ -1,0 +1,432 @@
+import { store, auth, isLocal, DOMAINS } from './store.js';
+import { today, addDays, label, longLabel } from './dates.js';
+import { confetti, party, streak, doneDay, winLine } from './fun.js';
+import { $, h, CHECK_SVG, NOTE_SVG } from './ui.js';
+import { initNotes } from './notes.js';
+
+const domainLabel = (id) => DOMAINS.find((d) => d.id === id)?.label ?? 'Perso';
+
+const state = {
+  screen: 'tasks', // tasks | notes | note
+  view: 'today', // today | upcoming | all
+  domain: 'all',
+  tasks: [],
+  notes: [],
+  draft: { due: today(), domain: 'perso' },
+  editing: null,
+  editDomain: 'perso',
+};
+
+const noteOf = (task) => (task.note_id ? state.notes.find((n) => n.id === task.note_id) : null);
+
+// ---------- Une ligne de tâche (utilisée dans la to-do et dans les notes) ----------
+
+// stay : la ligne reste en place une fois cochée (dans une note), au lieu de partir vers « Terminé ».
+function taskRow(task, { showDate = true, showNote = true, stay = false } = {}) {
+  const late = !task.done && task.due && task.due < today();
+  const note = showNote ? noteOf(task) : null;
+  return h('div', { class: 'task' + (task.done ? ' done' : '') },
+    h('button', {
+      class: 'check',
+      'aria-label': task.done ? 'Marquer comme à faire' : 'Marquer comme fait',
+      onclick: (e) => toggle(task, e.currentTarget, stay),
+    }, h('i', { html: CHECK_SVG })),
+    h('div', {
+      class: 'body', role: 'button', tabindex: '0',
+      onclick: () => openSheet(task),
+      onkeydown: (e) => { if (e.key === 'Enter') openSheet(task); },
+    },
+      h('span', { class: 'title' }, task.title),
+      task.notes && h('span', { class: 'detail' }, task.notes),
+      h('span', { class: 'meta' },
+        h('span', { class: 'dot ' + task.domain }),
+        domainLabel(task.domain),
+        showDate && task.due && h('span', { class: 'sep' }),
+        showDate && task.due && h('span', { class: late ? 'late' : '' }, label(task.due)),
+      ),
+      note && h('button', {
+        class: 'note-link', type: 'button',
+        onclick: (e) => { e.stopPropagation(); notes.open(note.id); },
+      }, h('span', { html: NOTE_SVG }), note.title || 'Sans titre'),
+    ),
+  );
+}
+
+// ---------- Écran Tâches ----------
+
+function group(title, tasks, opts = {}) {
+  if (!tasks.length) return [];
+  return [
+    h('div', { class: 'group-title' + (opts.late ? ' late' : '') }, title),
+    h('div', { class: 'card' }, tasks.map((t) => taskRow(t, opts))),
+  ];
+}
+
+const byDue = (a, b) =>
+  (a.due ?? '9999').localeCompare(b.due ?? '9999') || a.created_at.localeCompare(b.created_at);
+
+function renderTasks() {
+  const t = today();
+  const inDomain = state.tasks.filter((x) => state.domain === 'all' || x.domain === state.domain);
+  const open = inDomain.filter((x) => !x.done).sort(byDue);
+  const late = open.filter((x) => x.due && x.due < t);
+  const todays = open.filter((x) => x.due === t);
+  const future = open.filter((x) => x.due && x.due > t);
+  const undated = open.filter((x) => !x.due);
+  const doneToday = inDomain
+    .filter((x) => doneDay(x) === t)
+    .sort((a, b) => b.done_at.localeCompare(a.done_at));
+  const doneAll = inDomain.filter((x) => x.done).sort((a, b) => (b.done_at ?? '').localeCompare(a.done_at ?? ''));
+
+  const nodes = [];
+  let title = "Aujourd'hui";
+  let sub = longLabel(t);
+  let done = doneToday;
+  let empty = ["Rien pour aujourd'hui", 'Profite, ou ajoute une tâche ci-dessous.'];
+
+  if (state.view === 'today') {
+    nodes.push(...group('En retard', late, { late: true }));
+    nodes.push(...group("Aujourd'hui", todays, { showDate: false }));
+    const n = late.length + todays.length;
+    if (n) sub += ` · ${n} à faire`;
+  } else if (state.view === 'upcoming') {
+    title = 'À venir';
+    sub = future.length ? `${future.length} tâche${future.length > 1 ? 's' : ''}` : '';
+    done = [];
+    empty = ['Rien de prévu', "Les tâches datées après aujourd'hui apparaîtront ici."];
+    const days = new Map();
+    for (const x of future) {
+      if (!days.has(x.due)) days.set(x.due, []);
+      days.get(x.due).push(x);
+    }
+    for (const [day, list] of days) {
+      const head = day === addDays(t, 1) ? 'Demain' : longLabel(day);
+      nodes.push(...group(head, list, { showDate: false }));
+    }
+  } else {
+    title = 'Tout';
+    sub = `${open.length} à faire`;
+    done = doneAll;
+    empty = ['Aucune tâche', 'Ajoute la première ci-dessous.'];
+    nodes.push(...group('En retard', late, { late: true }));
+    nodes.push(...group("Aujourd'hui", todays, { showDate: false }));
+    nodes.push(...group('À venir', future));
+    nodes.push(...group('Sans date', undated));
+  }
+
+  if (!nodes.length) {
+    const won = state.view === 'today' && doneToday.length > 0;
+    nodes.push(won
+      ? h('div', { class: 'empty party' }, h('span', { class: 'big' }, '🎉'), h('strong', {}, 'Journée bouclée !'), winLine())
+      : h('div', { class: 'empty' }, h('strong', {}, empty[0]), empty[1]));
+  }
+  if (done.length) {
+    nodes.push(
+      h('details', { class: 'done-group' },
+        h('summary', {}, `Terminé (${done.length})`),
+        h('div', { class: 'card' }, done.map((x) => taskRow(x))),
+      ),
+    );
+  }
+
+  // On garde l'état ouvert/fermé de la section « Terminé » d'un rendu à l'autre.
+  const wasOpen = $('list').querySelector('details.done-group')?.open;
+  $('list').replaceChildren(...nodes);
+  if (wasOpen) $('list').querySelector('details.done-group')?.setAttribute('open', '');
+
+  $('view-title').textContent = title;
+  $('view-sub').textContent = sub;
+  for (const b of $('segments').children) b.classList.toggle('on', b.dataset.view === state.view);
+  renderFilter();
+  renderScore();
+}
+
+function domainChips(selected, onPick, withAll) {
+  const chips = [];
+  if (withAll) {
+    chips.push(h('button', { type: 'button', class: 'chip' + (selected === 'all' ? ' on' : ''), onclick: () => onPick('all') }, 'Tous'));
+  }
+  for (const d of DOMAINS) {
+    chips.push(
+      h('button', { type: 'button', class: 'chip' + (selected === d.id ? ' on' : ''), onclick: () => onPick(d.id) },
+        h('span', { class: 'dot ' + d.id }), d.label),
+    );
+  }
+  return chips;
+}
+
+function renderFilter() {
+  $('domain-filter').replaceChildren(
+    ...domainChips(state.domain, (id) => {
+      state.domain = id;
+      if (id !== 'all') state.draft.domain = id;
+      renderTasks();
+      renderAddOptions();
+    }, true),
+  );
+}
+
+// Anneau du jour (tous domaines confondus) et série de jours.
+function renderScore() {
+  const t = today();
+  const left = leftToday();
+  const done = state.tasks.filter((x) => doneDay(x) === t).length;
+  const total = left + done;
+  const C = 100.53;
+  $('ring-fg').style.strokeDashoffset = String(C * (1 - (total ? done / total : 0)));
+  $('ring').classList.toggle('full', total > 0 && left === 0);
+  $('ring-text').textContent = total ? `${done}/${total}` : '';
+  $('ring').setAttribute('aria-label', total
+    ? `${done} tâche${done > 1 ? 's' : ''} sur ${total} faite${done > 1 ? 's' : ''} aujourd'hui`
+    : "Rien de prévu aujourd'hui");
+  const n = streak(state.tasks);
+  $('streak').hidden = n < 2;
+  $('streak').textContent = `🔥 ${n} jours`;
+  $('streak').title = `${n} jours d'affilée avec au moins une tâche terminée`;
+}
+
+const leftToday = () => state.tasks.filter((x) => !x.done && x.due && x.due <= today()).length;
+
+// ---------- Navigation et rafraîchissement ----------
+
+function show(screen) {
+  state.screen = screen;
+  for (const s of ['login', 'tasks', 'notes', 'note']) $('screen-' + s).hidden = s !== screen;
+  $('tabbar').hidden = screen === 'login';
+  if (screen === 'login') return;
+  for (const b of $('tabbar').children) {
+    b.classList.toggle('on', b.dataset.screen === (screen === 'note' ? 'notes' : screen));
+  }
+  renderScreen();
+}
+
+function renderScreen() {
+  if (state.screen === 'tasks') renderTasks();
+  else if (state.screen === 'notes') notes.renderList();
+  else notes.renderTasks();
+}
+
+// Une seule source de vérité : on relit tout, puis on redessine l'écran affiché.
+async function refresh() {
+  [state.tasks, state.notes] = await Promise.all([store.list(), store.listNotes()]);
+  renderScreen();
+}
+
+async function toggle(task, btn, stay = false) {
+  const finishing = !task.done;
+  const before = leftToday();
+  await store.update(task.id, { done: finishing });
+  if (finishing && btn) {
+    // On laisse le temps de savourer : coche qui rebondit, confettis, puis la ligne s'en va.
+    const r = btn.getBoundingClientRect();
+    btn.closest('.task').classList.add('done', stay ? 'just-done-stay' : 'just-done');
+    confetti(r.left + r.width / 2, r.top + r.height / 2);
+    await new Promise((ok) => setTimeout(ok, stay ? 350 : 650));
+  }
+  await refresh();
+  if (finishing && before > 0 && leftToday() === 0) party();
+}
+
+// ---------- Ajout rapide ----------
+
+function renderAddOptions() {
+  const t = today();
+  const d = state.draft;
+  const quick = [
+    { label: "Aujourd'hui", value: t },
+    { label: 'Demain', value: addDays(t, 1) },
+    { label: 'Dans 1 semaine', value: addDays(t, 7) },
+    { label: 'Sans date', value: null },
+  ];
+  const isCustom = d.due && !quick.some((q) => q.value === d.due);
+  const dateInput = h('input', {
+    type: 'date', value: isCustom ? d.due : '', 'aria-label': 'Autre date',
+    onchange: (e) => { d.due = e.target.value || null; renderAddOptions(); },
+  });
+  $('add-dates').replaceChildren(
+    ...quick.map((q) =>
+      h('button', { type: 'button', class: 'chip' + (d.due === q.value ? ' on' : ''), onclick: () => { d.due = q.value; renderAddOptions(); } }, q.label)),
+    h('label', { class: 'chip' + (isCustom ? ' on' : '') }, dateInput),
+  );
+  $('add-domains').replaceChildren(
+    ...domainChips(d.domain, (id) => { d.domain = id; renderAddOptions(); }, false),
+  );
+}
+
+function setupAdd() {
+  const form = $('add-form');
+  const input = $('add-input');
+  const opts = $('add-options');
+
+  input.addEventListener('focus', () => { opts.hidden = false; renderAddOptions(); });
+  input.addEventListener('input', () => { $('add-btn').disabled = !input.value.trim(); });
+
+  // Les options se referment quand on quitte la zone d'ajout, champ vide.
+  document.addEventListener('pointerdown', (e) => {
+    if (!form.contains(e.target) && !input.value.trim()) opts.hidden = true;
+  });
+  // Un tap sur une puce ne doit pas faire perdre le focus (le clavier se refermerait sur iPhone).
+  opts.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button')) e.preventDefault();
+  });
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const title = input.value.trim();
+    if (!title) return;
+    await store.add({ title, domain: state.draft.domain, due: state.draft.due });
+    input.value = '';
+    $('add-btn').disabled = true;
+    await refresh();
+    input.focus(); // on enchaîne les ajouts sans refermer le clavier
+  });
+}
+
+// ---------- Fiche d'édition ----------
+
+function renderSheetDomains() {
+  $('e-domains').replaceChildren(
+    ...domainChips(state.editDomain, (id) => { state.editDomain = id; renderSheetDomains(); }, false),
+  );
+}
+
+function openSheet(task) {
+  state.editing = task.id;
+  state.editDomain = task.domain;
+  $('e-title').value = task.title;
+  $('e-due').value = task.due ?? '';
+  $('e-notes').value = task.notes ?? '';
+  const sorted = [...state.notes].sort((a, b) => (a.title || '').localeCompare(b.title || '', 'fr'));
+  $('e-note').replaceChildren(
+    h('option', { value: '' }, 'Aucune'),
+    ...sorted.map((n) => h('option', { value: n.id, selected: n.id === task.note_id }, n.title || 'Sans titre')),
+  );
+  renderSheetDomains();
+  $('sheet').showModal();
+  $('e-title').blur();
+}
+
+function setupSheet() {
+  const sheet = $('sheet');
+  $('e-due-clear').addEventListener('click', () => { $('e-due').value = ''; });
+  $('e-cancel').addEventListener('click', () => sheet.close());
+  sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.close(); });
+
+  $('e-delete').addEventListener('click', async () => {
+    if (!confirm('Supprimer cette tâche ?')) return;
+    await store.remove(state.editing);
+    sheet.close();
+    await refresh();
+  });
+
+  $('sheet-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const title = $('e-title').value.trim();
+    if (!title) return;
+    await store.update(state.editing, {
+      title,
+      domain: state.editDomain,
+      due: $('e-due').value || null,
+      notes: $('e-notes').value.trim(),
+      note_id: $('e-note').value || null,
+    });
+    sheet.close();
+    await refresh();
+  });
+}
+
+// ---------- Démarrage ----------
+
+const notes = initNotes({ state, store, taskRow, refresh, show });
+
+$('segments').addEventListener('click', (e) => {
+  const view = e.target.closest('button')?.dataset.view;
+  if (!view) return;
+  state.view = view;
+  state.draft.due = view === 'today' ? today() : view === 'upcoming' ? addDays(today(), 1) : null;
+  renderTasks();
+  renderAddOptions();
+});
+
+$('tabbar').addEventListener('click', async (e) => {
+  const screen = e.target.closest('button')?.dataset.screen;
+  if (!screen) return;
+  await notes.leave();
+  show(screen);
+});
+
+// ---------- Connexion et démarrage ----------
+
+let toastTimer = null;
+function toast(text) {
+  $('toast').textContent = text;
+  $('toast').hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, 4000);
+}
+
+// Charge les données puis affiche la to-do.
+async function enter() {
+  try {
+    await store.sync();
+  } catch (error) {
+    console.error(error);
+    toast('Impossible de charger tes données. Vérifie ta connexion.');
+  }
+  $('logout').hidden = isLocal;
+  show('tasks');
+  await refresh();
+}
+
+function setupLogin() {
+  $('login-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('login-error').hidden = true;
+    $('login-btn').disabled = true;
+    $('login-btn').textContent = 'Connexion…';
+    const error = await auth.signIn($('login-email').value.trim(), $('login-password').value);
+    $('login-btn').disabled = false;
+    $('login-btn').textContent = 'Se connecter';
+    if (error) {
+      $('login-error').textContent = /invalid login/i.test(error.message)
+        ? 'Adresse mail ou mot de passe incorrect.'
+        : 'Connexion impossible pour le moment. Réessaie dans un instant.';
+      $('login-error').hidden = false;
+      return;
+    }
+    $('login-password').value = '';
+    await enter();
+  });
+
+  $('logout').addEventListener('click', async () => {
+    if (!confirm('Te déconnecter de cet appareil ?')) return;
+    await auth.signOut();
+    state.tasks = [];
+    state.notes = [];
+    show('login');
+  });
+}
+
+async function start() {
+  store.onError(() => toast("Une modification n'a pas pu être enregistrée. Réessaie."));
+  store.onChange(() => { if (state.screen !== 'login') refresh(); });
+  if (isLocal || (await auth.session())) await enter();
+  else show('login');
+}
+
+// Au retour dans l'app (changement de jour, autre appareil entre-temps), on relit la base.
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden || state.screen === 'login') return;
+  try { await store.sync(); } catch { /* hors ligne : on garde l'affichage actuel */ }
+  refresh();
+});
+
+setupAdd();
+setupSheet();
+setupLogin();
+start();
+
+// Copie hors ligne des fichiers de l'app (pas en local, pour ne pas gêner le développement).
+if ('serviceWorker' in navigator && !['localhost', '127.0.0.1'].includes(location.hostname)) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
