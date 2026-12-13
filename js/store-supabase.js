@@ -85,6 +85,13 @@ export const push = {
   test() {
     return sb.functions.invoke('send-reminders', { body: { test: true } });
   },
+  // Clé publique des notifications, fournie par la fonction (sa moitié privée ne quitte pas Supabase).
+  async key() {
+    const { data, error } = await sb.functions.invoke('send-reminders', { body: { key: true } });
+    if (error) throw error;
+    if (!data?.key) throw new Error('clé de notification indisponible');
+    return data.key;
+  },
 };
 
 export const remote = {

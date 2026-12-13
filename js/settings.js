@@ -1,7 +1,6 @@
 // Écran Réglages : notifications de cet appareil, récap du matin, déconnexion.
 
 import { $, h } from './ui.js';
-import { VAPID_PUBLIC_KEY } from './config.js';
 
 const isLocalHost = ['localhost', '127.0.0.1'].includes(location.hostname);
 
@@ -33,7 +32,7 @@ export function initSettings({ push, isLocal, toast }) {
     const reg = await navigator.serviceWorker.ready;
     const sub = await reg.pushManager.subscribe({
       userVisibleOnly: true,
-      applicationServerKey: keyBytes(VAPID_PUBLIC_KEY),
+      applicationServerKey: keyBytes(await push.key()),
     });
     const { error } = await push.save(sub);
     if (error) throw error;

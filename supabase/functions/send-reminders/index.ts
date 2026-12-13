@@ -1,11 +1,13 @@
 // Envoi des notifications de l'app Cap. Tourne chez Supabase (Edge Function).
 //
-// Deux façons de l'appeler :
+// Trois façons de l'appeler :
 //  - chaque minute par le planificateur de la base, avec l'en-tête secret x-cron-secret :
 //    envoie les rappels arrivés à l'heure et les récaps du matin ;
+//  - depuis l'app avec { key: true } : renvoie la clé publique des notifications ;
 //  - depuis l'app par un utilisateur connecté : envoie une notification de test à ses appareils.
 //
-// Secrets attendus : VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, CRON_SECRET.
+// Aucun secret à saisir : ils vivent dans la table privée app_secrets, que seul le serveur peut lire.
+// Le secret du planificateur y est créé par le SQL ; la paire de clés des notifications par cette fonction.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
@@ -22,11 +24,28 @@ const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE
   auth: { persistSession: false },
 });
 
-webpush.setVapidDetails(
-  "https://bat-tal.github.io/cap/",
-  Deno.env.get("VAPID_PUBLIC_KEY")!,
-  Deno.env.get("VAPID_PRIVATE_KEY")!,
-);
+async function secret(name: string): Promise<string | null> {
+  const { data, error } = await admin.from("app_secrets").select("value").eq("name", name).maybeSingle();
+  if (error) throw error;
+  return data?.value ?? null;
+}
+
+// Paire de clés des notifications : créée au premier appel, puis relue.
+let publicKey: string | null = null;
+async function vapid(): Promise<string> {
+  if (publicKey) return publicKey;
+  let stored = await secret("vapid");
+  if (!stored) {
+    const fresh = JSON.stringify(webpush.generateVAPIDKeys());
+    // Si deux appels arrivent en même temps, le premier enregistré gagne et on relit.
+    await admin.from("app_secrets").upsert({ name: "vapid", value: fresh }, { onConflict: "name", ignoreDuplicates: true });
+    stored = await secret("vapid");
+  }
+  const keys = JSON.parse(stored!);
+  webpush.setVapidDetails("https://bat-tal.github.io/cap/", keys.publicKey, keys.privateKey);
+  publicKey = keys.publicKey;
+  return publicKey!;
+}
 
 const DOMAINS: Record<string, string> = {
   chomage: "Chômage",
@@ -39,6 +58,7 @@ type Message = { title: string; body: string; tag?: string };
 
 // Envoie un message à tous les appareils d'un utilisateur. Renvoie le nombre d'envois réussis.
 async function notify(userId: string, message: Message): Promise<number> {
+  await vapid();
   const { data: subs, error } = await admin.from("push_subscriptions").select("*").eq("user_id", userId);
   if (error) throw error;
   let sent = 0;
@@ -127,11 +147,18 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
     // Appel du planificateur
-    const secret = Deno.env.get("CRON_SECRET");
-    if (secret && req.headers.get("x-cron-secret") === secret) {
+    const given = req.headers.get("x-cron-secret");
+    if (given) {
+      const expected = await secret("cron_secret");
+      if (!expected || given !== expected) return json({ error: "non autorisé" }, 401);
       const now = new Date();
       return json({ ...(await sendReminders(now)), ...(await sendDigests(now)) });
     }
+
+    const body = await req.json().catch(() => ({}));
+
+    // Clé publique : elle est faite pour être donnée à l'app.
+    if (body?.key) return json({ key: await vapid() });
 
     // Appel depuis l'app : il faut être connecté
     const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
