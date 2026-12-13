@@ -1,0 +1,83 @@
+// Affichage du texte d'une note : mise en forme légère (titres, listes, gras, italique)
+// et liens [[Nom d'une note]]. Tout est construit en éléments, jamais en HTML brut.
+
+import { h } from './ui.js';
+
+// Titres cités dans un texte sous la forme [[Titre]] ou [[Titre|texte affiché]].
+export const LINK_RE = /\[\[([^\[\]\n|]+)(?:\|([^\[\]\n]+))?\]\]/g;
+
+export function linkedTitles(text) {
+  return [...(text ?? '').matchAll(LINK_RE)].map((m) => m[1].trim().toLowerCase());
+}
+
+const INLINE_RE = /(\[\[[^\[\]\n]+\]\])|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(https?:\/\/[^\s<>]+)/g;
+
+function inline(text, ctx) {
+  const out = [];
+  let last = 0;
+  for (const m of text.matchAll(INLINE_RE)) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    const tok = m[0];
+    if (m[1]) {
+      const [title, alias] = tok.slice(2, -2).split('|').map((x) => x.trim());
+      const target = ctx.resolve(title);
+      out.push(h('button', {
+        type: 'button',
+        class: 'wikilink' + (target ? '' : ' ghost-link'),
+        title: target ? '' : "Cette note n'existe pas encore : touche pour la créer",
+        onclick: (e) => { e.stopPropagation(); ctx.onLink(title, target); },
+      }, alias || title));
+    } else if (m[2]) {
+      out.push(h('strong', {}, tok.slice(2, -2)));
+    } else if (m[3]) {
+      out.push(h('em', {}, tok.slice(1, -1)));
+    } else {
+      out.push(h('a', { href: tok, target: '_blank', rel: 'noopener', onclick: (e) => e.stopPropagation() }, tok));
+    }
+    last = m.index + tok.length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+// ctx.resolve(titre) renvoie la note correspondante ou null ; ctx.onLink(titre, note) gère le tap.
+export function renderBody(text, ctx) {
+  const blocks = [];
+  let para = [];
+  let list = null;
+
+  const flushPara = () => {
+    if (!para.length) return;
+    const kids = [];
+    para.forEach((line, i) => {
+      if (i) kids.push(h('br'));
+      kids.push(...inline(line, ctx));
+    });
+    blocks.push(h('p', {}, kids));
+    para = [];
+  };
+  const flushList = () => {
+    if (list) blocks.push(list);
+    list = null;
+  };
+
+  for (const line of text.split('\n')) {
+    const heading = line.match(/^(#{1,3})\s+(.+)/);
+    const bullet = line.match(/^\s*[-*•]\s+(.+)/);
+    if (heading) {
+      flushPara(); flushList();
+      blocks.push(h('h' + (heading[1].length + 1), {}, inline(heading[2], ctx)));
+    } else if (bullet) {
+      flushPara();
+      list ??= h('ul');
+      list.append(h('li', {}, inline(bullet[1], ctx)));
+    } else if (!line.trim()) {
+      flushPara(); flushList();
+    } else {
+      flushList();
+      para.push(line);
+    }
+  }
+  flushPara(); flushList();
+  return blocks;
+}

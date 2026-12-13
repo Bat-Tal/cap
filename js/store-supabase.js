@@ -113,9 +113,10 @@ export const remote = {
     return notes;
   },
 
-  async addNote({ title = '', body = '' } = {}) {
+  async addNote({ title = '', body = '', parent_id = null } = {}) {
     const row = { id: crypto.randomUUID(), title, body };
-    const note = { ...row, created_at: now(), updated_at: now() };
+    if (parent_id) row.parent_id = parent_id;
+    const note = { ...row, parent_id, created_at: now(), updated_at: now() };
     notes = [...notes, note];
     send(() => sb.from('notes').insert(row));
     return note;

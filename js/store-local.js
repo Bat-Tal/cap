@@ -3,20 +3,24 @@
 
 import { today, addDays } from './dates.js';
 
-const TASKS = 'cap.tasks.v2';
-const NOTES = 'cap.notes.v1';
+const TASKS = 'cap.tasks.v3';
+const NOTES = 'cap.notes.v2';
 
 const now = () => new Date().toISOString();
 
 function seed() {
   const t = today();
-  const note = {
-    id: crypto.randomUUID(),
-    title: '[Test] Inscription France Travail',
-    body: "Note d'exemple. Les tâches ci-dessous sont les mêmes que dans la to-do : coche-les ici ou là-bas, l'état suit partout.",
-    created_at: now(),
-    updated_at: now(),
-  };
+  const mkNote = (title, body, parent_id = null) => ({
+    id: crypto.randomUUID(), title, body, parent_id, created_at: now(), updated_at: now(),
+  });
+  const folder = mkNote('Exemple · Chômage', "Dossier d'exemple. Il contient des sous-pages, comme dans Notion.");
+  const note = mkNote(
+    'Exemple · Inscription France Travail',
+    "# Exemple de note\n\nLes tâches ci-dessous sont les mêmes que dans la to-do : coche-les ici ou là-bas, **l'état suit partout**.\n\n- Voir aussi [[Exemple · Documents à réunir]]\n- Un lien vers une note qui n'existe pas encore : [[Exemple · Simulation ARE]]",
+    folder.id,
+  );
+  const docs = mkNote('Exemple · Documents à réunir', 'Attestation employeur, bulletins de salaire, RIB.', folder.id);
+  const other = mkNote('Exemple · Candidatures', 'Une autre note à la racine.');
   const mk = (title, domain, due, extra = {}) => ({
     id: crypto.randomUUID(),
     title, domain, due,
@@ -36,7 +40,7 @@ function seed() {
     mk('[Test] Prendre rendez-vous chez le dentiste', 'perso', null),
     mk('[Test] Créer les comptes Supabase et GitHub', 'perso', t, { done: true, done_at: now() }),
   ];
-  save(NOTES, [note]);
+  save(NOTES, [folder, note, docs, other]);
   save(TASKS, tasks);
 }
 
@@ -95,8 +99,8 @@ export const local = {
     return load(NOTES);
   },
 
-  async addNote({ title = '', body = '' } = {}) {
-    const note = { id: crypto.randomUUID(), title, body, created_at: now(), updated_at: now() };
+  async addNote({ title = '', body = '', parent_id = null } = {}) {
+    const note = { id: crypto.randomUUID(), title, body, parent_id, created_at: now(), updated_at: now() };
     const notes = load(NOTES);
     notes.push(note);
     save(NOTES, notes);

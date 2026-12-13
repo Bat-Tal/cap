@@ -1,43 +1,103 @@
-// Écrans Notes : la liste, et une note ouverte avec ses tâches liées.
-// Les tâches affichées ici sont les mêmes objets que dans la to-do : un seul état, partout.
+// Notes. Deux façons de les relier, qui coexistent :
+//  - la profondeur (façon Notion) : une note a au plus une page parente, parent_id. C'est le rangement.
+//  - le maillage (façon Obsidian) : [[Titre]] dans le texte crée un lien, sans rien déplacer.
+// Les tâches affichées dans une note sont les mêmes objets que dans la to-do : un seul état, partout.
 
-import { $, h } from './ui.js';
-import { label } from './dates.js';
-import { toISO } from './dates.js';
+import { $, h, NOTE_SVG } from './ui.js';
+import { renderBody, linkedTitles, LINK_RE } from './render.js';
+
+const OPEN_KEY = 'cap.notes.open';
 
 export function initNotes({ state, store, taskRow, refresh, show }) {
   let current = null; // id de la note ouverte
+  let openedTitle = ''; // son titre à l'ouverture, pour répercuter un renommage dans les liens
   let timer = null;
   let dirty = false;
+  let editing = false;
+  const expanded = new Set(JSON.parse(localStorage.getItem(OPEN_KEY) || '[]'));
 
+  // ----- Petits outils sur l'arbre et les liens -----
+
+  const byTitle = (a, b) =>
+    Number(!a.title) - Number(!b.title) || a.title.localeCompare(b.title, 'fr', { numeric: true });
+  const get = (id) => state.notes.find((n) => n.id === id) ?? null;
+  const exists = (id) => id && get(id);
+  // Une note dont la page parente a disparu est traitée comme une note de premier niveau.
+  const parentOf = (n) => (exists(n.parent_id) ? n.parent_id : null);
+  const childrenOf = (id) => state.notes.filter((n) => parentOf(n) === id).sort(byTitle);
   const tasksOf = (id) => state.tasks.filter((t) => t.note_id === id);
-  const byRecent = (a, b) => b.updated_at.localeCompare(a.updated_at);
+  const name = (n) => n.title || 'Sans titre';
 
-  // ----- Liste des notes -----
+  function ancestors(note) {
+    const path = [];
+    const seen = new Set([note.id]);
+    let p = parentOf(note);
+    while (p && !seen.has(p)) {
+      seen.add(p);
+      path.unshift(get(p));
+      p = parentOf(get(p));
+    }
+    return path;
+  }
+
+  function descendants(id, acc = new Set()) {
+    for (const c of childrenOf(id)) {
+      if (!acc.has(c.id)) { acc.add(c.id); descendants(c.id, acc); }
+    }
+    return acc;
+  }
+
+  const byName = (title) => {
+    const t = title.trim().toLowerCase();
+    return state.notes.find((n) => n.title.trim().toLowerCase() === t) ?? null;
+  };
+
+  // Notes dont le texte cite [[cette note]].
+  function backlinks(note) {
+    const t = note.title.trim().toLowerCase();
+    if (!t) return [];
+    return state.notes.filter((n) => n.id !== note.id && linkedTitles(n.body).includes(t)).sort(byTitle);
+  }
+
+  const saveExpanded = () => localStorage.setItem(OPEN_KEY, JSON.stringify([...expanded]));
+
+  // ----- Liste : l'arbre des notes -----
+
+  function treeRow(note, depth) {
+    const kids = childrenOf(note.id);
+    const isOpen = expanded.has(note.id);
+    const tasks = tasksOf(note.id);
+    const left = tasks.filter((t) => !t.done).length;
+    const rows = [
+      h('div', { class: 'tree-row', style: `padding-left:${6 + depth * 20}px` },
+        kids.length
+          ? h('button', {
+              class: 'chev' + (isOpen ? ' open' : ''),
+              'aria-label': isOpen ? 'Replier' : 'Déplier', 'aria-expanded': String(isOpen),
+              onclick: () => { isOpen ? expanded.delete(note.id) : expanded.add(note.id); saveExpanded(); renderList(); },
+            }, '›')
+          : h('span', { class: 'chev none' }),
+        h('button', { class: 'tree-title', onclick: () => open(note.id) },
+          h('span', { class: 'tree-icon', html: NOTE_SVG }),
+          h('span', { class: 'tree-name' + (note.title ? '' : ' untitled') }, name(note)),
+          kids.length > 0 && h('span', { class: 'badge' }, String(kids.length)),
+          left > 0 && h('span', { class: 'badge todo' }, `${left} à faire`),
+        ),
+      ),
+    ];
+    if (isOpen) for (const k of kids) rows.push(...treeRow(k, depth + 1));
+    return rows;
+  }
 
   function renderList() {
-    const notes = [...state.notes].sort(byRecent);
-    if (!notes.length) {
+    const roots = childrenOf(null);
+    if (!roots.length) {
       $('notes-list').replaceChildren(
         h('div', { class: 'empty' }, h('strong', {}, 'Aucune note'), 'Crée la première avec le bouton + en haut.'),
       );
       return;
     }
-    $('notes-list').replaceChildren(
-      h('div', { class: 'card' }, notes.map((n) => {
-        const tasks = tasksOf(n.id);
-        const done = tasks.filter((t) => t.done).length;
-        return h('button', { class: 'note-row', onclick: () => open(n.id) },
-          h('span', { class: 'title' }, n.title || 'Sans titre'),
-          n.body && h('span', { class: 'detail' }, n.body),
-          h('span', { class: 'meta' },
-            label(toISO(new Date(n.updated_at))),
-            tasks.length > 0 && h('span', { class: 'sep' }),
-            tasks.length > 0 && h('span', { class: done === tasks.length ? 'all-done' : '' }, `${done}/${tasks.length} tâche${tasks.length > 1 ? 's' : ''}`),
-          ),
-        );
-      })),
-    );
+    $('notes-list').replaceChildren(h('div', { class: 'card tree' }, roots.flatMap((n) => treeRow(n, 0))));
   }
 
   // ----- Une note ouverte -----
@@ -45,47 +105,126 @@ export function initNotes({ state, store, taskRow, refresh, show }) {
   // Le titre et le texte grandissent avec leur contenu, sans barre de défilement interne.
   function grow() {
     for (const el of [$('note-title'), $('note-body')]) {
+      if (el.hidden) continue;
       el.style.height = 'auto';
       el.style.height = `${el.scrollHeight + 2}px`;
     }
   }
 
   function open(id) {
-    const note = state.notes.find((n) => n.id === id);
+    const note = get(id);
     if (!note) return;
     current = id;
+    openedTitle = note.title;
+    dirty = false;
+    editing = false;
     $('note-title').value = note.title;
     $('note-body').value = note.body;
     $('note-saved').textContent = '';
-    show('note');
-    grow();
+    hideSuggest();
+    show('note'); // redessine la page via renderTasks()
     $('note-main').scrollTop = 0;
     if (!note.title && !note.body) $('note-title').focus();
   }
 
-  // Seul le bloc des tâches est redessiné : le texte en cours de saisie n'est jamais touché.
+  // Texte : affichage mis en forme, ou zone de saisie quand on écrit (ou que la note est vide).
+  function renderText(note) {
+    const showEditor = editing || !note.body.trim();
+    $('note-body').hidden = !showEditor;
+    $('note-view').hidden = showEditor;
+    if (!showEditor) {
+      $('note-view').replaceChildren(...renderBody(note.body, { resolve: byName, onLink: followLink }));
+    }
+    grow();
+  }
+
+  function startEditing() {
+    const note = get(current);
+    if (!note) return;
+    editing = true;
+    if (!dirty) $('note-body').value = note.body;
+    renderText(note);
+    $('note-body').focus();
+  }
+
+  // Redessine tout ce qui entoure le texte. Le texte en cours de saisie n'est jamais touché.
   function renderTasks() {
-    if (!current) return;
-    const tasks = tasksOf(current).sort((a, b) =>
+    const note = get(current);
+    if (!note) return;
+    const path = ancestors(note);
+
+    // Fil d'Ariane
+    $('note-crumbs').replaceChildren(
+      h('button', { onclick: () => go(null) }, 'Notes'),
+      ...path.flatMap((p) => [h('span', {}, '›'), h('button', { onclick: () => go(p.id) }, name(p))]),
+    );
+    $('note-back-label').textContent = path.length ? name(path[path.length - 1]) : 'Notes';
+
+    if (!dirty && document.activeElement !== $('note-title')) $('note-title').value = note.title;
+    renderText(note);
+
+    // Sous-pages
+    const kids = childrenOf(note.id);
+    $('note-children').replaceChildren(
+      kids.length
+        ? h('div', { class: 'card' }, kids.map((k) => {
+            const n = childrenOf(k.id).length;
+            return h('button', { class: 'page-row', onclick: () => go(k.id) },
+              h('span', { class: 'tree-icon', html: NOTE_SVG }),
+              h('span', { class: 'tree-name' + (k.title ? '' : ' untitled') }, name(k)),
+              n > 0 && h('span', { class: 'badge' }, String(n)),
+              h('span', { class: 'go' }, '›'),
+            );
+          }))
+        : '',
+    );
+
+    // Tâches liées
+    const tasks = tasksOf(note.id).sort((a, b) =>
       Number(a.done) - Number(b.done) || a.created_at.localeCompare(b.created_at));
     const done = tasks.filter((t) => t.done).length;
     $('note-progress').textContent = tasks.length ? `${done}/${tasks.length}` : '';
     $('note-progress').className = tasks.length && done === tasks.length ? 'all-done' : '';
     $('note-tasks').replaceChildren(
-      tasks.length
-        ? h('div', { class: 'card' }, tasks.map((t) => taskRow(t, { showNote: false, stay: true })))
-        : h('div', { class: 'hint' }, 'Pas encore de tâche liée à cette note.'),
+      tasks.length ? h('div', { class: 'card' }, tasks.map((t) => taskRow(t, { showNote: false, stay: true }))) : '',
     );
+
+    // Rétroliens
+    const back = backlinks(note);
+    $('note-backlinks-wrap').hidden = !back.length;
+    $('note-backlinks').replaceChildren(
+      h('div', { class: 'card' }, back.map((b) =>
+        h('button', { class: 'page-row', onclick: () => go(b.id) },
+          h('span', { class: 'tree-icon', html: NOTE_SVG }),
+          h('span', { class: 'tree-name' }, name(b)),
+          h('span', { class: 'go' }, '›'),
+        ))),
+    );
+
+    // Emplacement : toutes les notes sauf elle-même et ses propres sous-pages.
+    const banned = descendants(note.id).add(note.id);
+    const options = [h('option', { value: '' }, 'Premier niveau (aucune)')];
+    const walk = (id, depth) => {
+      for (const n of childrenOf(id)) {
+        if (banned.has(n.id)) continue;
+        options.push(h('option', { value: n.id, selected: n.id === parentOf(note) }, '  '.repeat(depth) + name(n)));
+        walk(n.id, depth + 1);
+      }
+    };
+    walk(null, 0);
+    $('note-parent').replaceChildren(...options);
   }
+
+  // ----- Enregistrement -----
 
   async function save() {
     clearTimeout(timer);
     if (!dirty || !current) return;
     dirty = false;
     const patch = { title: $('note-title').value.replace(/\s+/g, ' ').trim(), body: $('note-body').value };
-    const saved = await store.updateNote(current, patch);
-    const local = state.notes.find((n) => n.id === current);
-    if (local && saved) Object.assign(local, saved);
+    await store.updateNote(current, patch);
+    const local = get(current);
+    if (local) Object.assign(local, patch);
     $('note-saved').textContent = 'Enregistré';
   }
 
@@ -96,44 +235,153 @@ export function initNotes({ state, store, taskRow, refresh, show }) {
     timer = setTimeout(save, 500);
   }
 
-  // À appeler avant de quitter l'écran d'une note : enregistre, et jette une note restée vide.
-  async function leave() {
-    if (state.screen !== 'note' || !current) return;
+  // Quitte proprement la note ouverte : enregistre, répercute un renommage dans les liens
+  // des autres notes, et jette une note restée entièrement vide.
+  async function close() {
+    if (!current) return;
     await save();
-    const note = state.notes.find((n) => n.id === current);
-    if (note && !note.title && !note.body.trim() && !tasksOf(current).length) {
-      await store.removeNote(current);
+    const note = get(current);
+    if (note) {
+      const before = openedTitle.trim();
+      if (before && note.title && before.toLowerCase() !== note.title.toLowerCase()) {
+        for (const other of state.notes) {
+          if (other.id === note.id || !linkedTitles(other.body).includes(before.toLowerCase())) continue;
+          const body = other.body.replace(LINK_RE, (all, title, alias) =>
+            title.trim().toLowerCase() === before.toLowerCase()
+              ? `[[${note.title}${alias ? '|' + alias : ''}]]`
+              : all);
+          await store.updateNote(other.id, { body });
+        }
+      }
+      const empty = !note.title && !note.body.trim() && !tasksOf(note.id).length && !childrenOf(note.id).length;
+      if (empty) await store.removeNote(note.id);
     }
     current = null;
+    editing = false;
+    hideSuggest();
+  }
+
+  // À appeler avant de changer d'onglet.
+  async function leave() {
+    if (state.screen !== 'note') return;
+    await close();
     await refresh();
+  }
+
+  // Va vers une autre note (ou vers la liste si id est vide).
+  async function go(id) {
+    await close();
+    await refresh();
+    if (id && get(id)) open(id);
+    else show('notes');
+  }
+
+  // Tap sur un [[lien]] : ouvre la note, ou la crée à côté de la note courante si elle n'existe pas.
+  async function followLink(title, target) {
+    if (target) return go(target.id);
+    const here = get(current);
+    const created = await store.addNote({ title, parent_id: here ? parentOf(here) : null });
+    await go(created.id);
+  }
+
+  async function newNote(parent_id = null) {
+    await close();
+    const note = await store.addNote({ parent_id });
+    if (parent_id) { expanded.add(parent_id); saveExpanded(); }
+    await refresh();
+    open(note.id);
+  }
+
+  // ----- Suggestions pendant la saisie de [[ -----
+
+  function hideSuggest() {
+    $('note-suggest').hidden = true;
+    $('note-suggest').replaceChildren();
+  }
+
+  function suggest() {
+    const el = $('note-body');
+    const before = el.value.slice(0, el.selectionStart);
+    const m = before.match(/\[\[([^\[\]\n]*)$/);
+    if (!m) return hideSuggest();
+    const q = m[1].toLowerCase();
+    const found = state.notes
+      .filter((n) => n.id !== current && n.title && n.title.toLowerCase().includes(q))
+      .sort(byTitle)
+      .slice(0, 6);
+    if (!found.length) return hideSuggest();
+    $('note-suggest').replaceChildren(...found.map((n) =>
+      h('button', {
+        type: 'button', class: 'chip',
+        onclick: () => {
+          let after = el.value.slice(el.selectionStart);
+          if (after.startsWith(']]')) after = after.slice(2);
+          const head = before.slice(0, m.index) + `[[${n.title}]]`;
+          el.value = head + after;
+          el.setSelectionRange(head.length, head.length);
+          hideSuggest();
+          grow();
+          touched();
+        },
+      }, n.title)));
+    $('note-suggest').hidden = false;
   }
 
   // ----- Événements -----
 
   $('note-title').addEventListener('input', () => { grow(); touched(); });
-  $('note-body').addEventListener('input', () => { grow(); touched(); });
   $('note-title').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); $('note-body').focus(); }
+    if (e.key === 'Enter') { e.preventDefault(); startEditing(); }
   });
 
-  $('note-back').addEventListener('click', async () => { await leave(); show('notes'); });
+  $('note-body').addEventListener('input', () => { grow(); touched(); suggest(); });
+  $('note-body').addEventListener('blur', async () => {
+    await save();
+    editing = false;
+    hideSuggest();
+    const note = get(current);
+    if (note) renderText(note);
+  });
+  // Un tap sur une suggestion ne doit pas faire perdre le focus de la zone de saisie.
+  $('note-suggest').addEventListener('pointerdown', (e) => e.preventDefault());
 
-  $('note-new').addEventListener('click', async () => {
-    const note = await store.addNote();
+  $('note-view').addEventListener('click', startEditing);
+
+  $('note-back').addEventListener('click', () => {
+    const note = get(current);
+    go(note ? parentOf(note) : null);
+  });
+
+  $('note-new').addEventListener('click', () => newNote(null));
+  $('note-add-child').addEventListener('click', () => newNote(current));
+
+  $('note-parent').addEventListener('change', async (e) => {
+    await save();
+    const parent_id = e.target.value || null;
+    await store.updateNote(current, { parent_id });
+    if (parent_id) { expanded.add(parent_id); saveExpanded(); }
     await refresh();
-    open(note.id);
   });
 
   $('note-delete').addEventListener('click', async () => {
-    const n = tasksOf(current).length;
-    const extra = n ? ` Ses ${n} tâche${n > 1 ? 's' : ''} resteront dans la to-do, sans lien.` : '';
-    if (!confirm(`Supprimer cette note ?${extra}`)) return;
+    const note = get(current);
+    if (!note) return;
+    const kids = childrenOf(note.id);
+    const nt = tasksOf(note.id).length;
+    const parts = [];
+    if (kids.length) parts.push(`Ses ${kids.length} sous-page${kids.length > 1 ? 's' : ''} remonteront d'un niveau.`);
+    if (nt) parts.push(`Ses ${nt} tâche${nt > 1 ? 's' : ''} resteront dans la to-do, sans lien.`);
+    if (!confirm(['Supprimer cette note ?', ...parts].join(' '))) return;
     clearTimeout(timer);
     dirty = false;
-    await store.removeNote(current);
+    const up = parentOf(note);
+    for (const k of kids) await store.updateNote(k.id, { parent_id: up });
+    await store.removeNote(note.id);
     current = null;
+    editing = false;
     await refresh();
-    show('notes');
+    if (up && get(up)) open(up);
+    else show('notes');
   });
 
   $('note-add').addEventListener('submit', async (e) => {

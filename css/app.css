@@ -322,3 +322,59 @@ button:disabled { opacity: .5; }
   background: var(--text); color: var(--bg); font-size: 14px; text-align: center;
 }
 .tabbar[hidden], .toast[hidden], .logout[hidden] { display: none; }
+
+/* ---------- Arbre des notes ---------- */
+.tree { padding: 4px 0; }
+.tree-row { display: flex; align-items: center; min-height: 48px; padding-right: 8px; }
+.chev {
+  flex: none; width: 36px; height: 44px; display: flex; align-items: center; justify-content: center;
+  font-size: 20px; color: var(--muted); transition: transform .15s;
+}
+.chev.open { transform: rotate(90deg); }
+.chev.none { visibility: hidden; }
+.tree-title, .page-row {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; text-align: left; min-height: 44px;
+}
+.tree-icon { display: flex; flex: none; color: var(--muted); }
+.tree-icon svg { width: 16px; height: 16px; }
+.tree-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.untitled { color: var(--muted); font-style: italic; }
+.badge {
+  flex: none; font-size: 12px; font-weight: 600; color: var(--muted);
+  background: var(--bg); border-radius: 999px; padding: 2px 8px;
+}
+.badge.todo { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.page-row { width: 100%; padding: 0 14px; min-height: 50px; border-top: 1px solid var(--line); }
+.page-row:first-child { border-top: 0; }
+.page-row .go { margin-left: auto; color: var(--muted); font-size: 18px; flex: none; }
+
+/* ---------- Page d'une note ---------- */
+.crumbs {
+  display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none;
+  font-size: 13px; color: var(--muted); white-space: nowrap; margin-bottom: 2px;
+}
+.crumbs::-webkit-scrollbar { display: none; }
+.crumbs button { min-height: 30px; color: var(--muted); }
+.note-view { font-size: 17px; line-height: 1.5; padding: 4px 0; min-height: 96px; cursor: text; overflow-wrap: anywhere; }
+.note-view p { margin: 0 0 12px; }
+.note-view h2 { font-size: 22px; margin: 18px 0 8px; letter-spacing: -0.01em; }
+.note-view h3 { font-size: 19px; margin: 16px 0 6px; }
+.note-view h4 { font-size: 17px; margin: 14px 0 4px; }
+.note-view > :first-child { margin-top: 0; }
+.note-view ul { margin: 0 0 12px; padding-left: 22px; }
+.note-view li { margin: 3px 0; }
+.note-view a { color: var(--accent); }
+.wikilink {
+  display: inline; font: inherit; color: var(--accent); font-weight: 600;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-radius: 6px; padding: 1px 6px; text-align: left;
+}
+.wikilink.ghost-link { background: none; color: var(--muted); border: 1px dashed var(--muted); font-weight: 500; }
+.suggest { margin: 6px 0 2px; }
+.add-line {
+  display: block; width: 100%; text-align: left; min-height: 46px; padding: 0 18px; margin-top: 10px;
+  border: 1px dashed var(--line); border-radius: 23px; color: var(--muted);
+}
+#note-children:empty + .add-line, #note-tasks:empty + .note-add { margin-top: 0; }
+.place { margin-top: 28px; }
+.note-body[hidden], .note-view[hidden], .suggest[hidden] { display: none; }
