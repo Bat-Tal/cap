@@ -2,7 +2,7 @@
 //    Réseau d'abord : on a toujours la dernière version quand on est en ligne.
 //    Les données (Supabase) ne passent pas par ici.
 // 2. Reçoit les notifications envoyées par Supabase et les affiche, même app fermée.
-const CACHE = 'cap-v2';
+const CACHE = 'cap-v3';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => {
@@ -17,7 +17,9 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
   event.respondWith(
-    fetch(request)
+    // « no-cache » : le navigateur vérifie à chaque fois auprès du site qu'il a bien la dernière version
+    // (sans ça, il garde les fichiers 10 minutes et une mise à jour n'apparaît pas tout de suite).
+    fetch(request.url, { cache: 'no-cache' })
       .then((response) => {
         if (response.ok) {
           const copy = response.clone();
