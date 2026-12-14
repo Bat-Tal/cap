@@ -4,6 +4,7 @@
 // Les tâches affichées dans une note sont les mêmes objets que dans la to-do : un seul état, partout.
 
 import { $, h, NOTE_SVG, LINK_SVG } from './ui.js';
+import { today } from './dates.js';
 import { renderBody, renderLine, highlight, linkedTitles, LINK_RE, taskTitles, maskLinks } from './render.js';
 
 const OPEN_KEY = 'cap.notes.open';
@@ -142,7 +143,10 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
     const kids = childrenOf(note.id);
     const isOpen = expanded.has(note.id);
     const tasks = tasksOf(note.id);
-    const left = tasks.filter((t) => !t.done).length;
+    // Deux compteurs : ce qui est à faire aujourd'hui ou en retard, puis ce qui attend plus tard.
+    const t0 = today();
+    const now = tasks.filter((t) => !t.done && t.due && t.due <= t0).length;
+    const later = tasks.filter((t) => !t.done).length - now;
     const rows = [
       h('div', { class: 'tree-row', style: `padding-left:${6 + depth * 20}px` },
         kids.length
@@ -156,7 +160,8 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
           h('span', { class: 'tree-icon', html: NOTE_SVG }),
           h('span', { class: 'tree-name' + (note.title ? '' : ' untitled') }, name(note)),
           kids.length > 0 && h('span', { class: 'badge' }, String(kids.length)),
-          left > 0 && h('span', { class: 'badge todo' }, `${left} à faire`),
+          now > 0 && h('span', { class: 'badge now' }, `${now} aujourd'hui`),
+          later > 0 && h('span', { class: 'badge todo' }, `${later} plus tard`),
         ),
       ),
     ];

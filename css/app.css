@@ -489,3 +489,7 @@ button:disabled { opacity: .5; }
   .sheet { margin: auto; border-radius: 18px; }
   #screen-login { margin-left: -84px; }
 }
+
+/* Compteur des tâches du jour ou en retard : plus voyant que celui des tâches à venir. */
+.badge.now { color: #fff; background: var(--late); font-weight: 700; }
+.badge.todo { color: var(--muted); background: color-mix(in srgb, var(--muted) 14%, transparent); }
