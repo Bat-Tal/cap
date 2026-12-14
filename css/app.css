@@ -493,3 +493,17 @@ button:disabled { opacity: .5; }
 /* Compteur des tâches du jour ou en retard : plus voyant que celui des tâches à venir. */
 .badge.now { color: #fff; background: var(--late); font-weight: 700; }
 .badge.todo { color: var(--muted); background: color-mix(in srgb, var(--muted) 14%, transparent); }
+
+/* ---------- Sous-tâches ---------- */
+.detail { white-space: pre-line; }
+.subs { display: flex; flex-direction: column; margin-top: 2px; }
+.sub { display: flex; align-items: center; gap: 9px; min-height: 34px; text-align: left; font-size: 15px; }
+.sub i {
+  flex: none; width: 19px; height: 19px; border-radius: 50%; border: 2px solid var(--muted);
+  display: flex; align-items: center; justify-content: center; transition: background .15s, border-color .15s;
+}
+.sub i svg { width: 11px; height: 11px; opacity: 0; color: var(--accent-text); }
+.sub.done i { background: var(--accent); border-color: var(--accent); }
+.sub.done i svg { opacity: 1; }
+.sub.done span { color: var(--muted); text-decoration: line-through; }
+.meta .all-done { color: var(--d-micro); font-weight: 600; }

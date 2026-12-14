@@ -5,7 +5,7 @@
 
 import { $, h, NOTE_SVG, LINK_SVG } from './ui.js';
 import { today } from './dates.js';
-import { renderBody, renderLine, highlight, linkedTitles, LINK_RE, taskTitles, maskLinks } from './render.js';
+import { renderBody, renderLine, highlight, linkedTitles, LINK_RE, TASK_RE, taskTitles, maskLinks } from './render.js';
 
 const OPEN_KEY = 'cap.notes.open';
 const RECENT_KEY = 'cap.notes.recent';
@@ -121,16 +121,45 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
   }
 
   // Crée dans la to-do les tâches écrites « [ ] Titre » dans le texte et qui n'existent pas encore.
+  // Une ligne « [ ] … » en retrait, juste sous une tâche, est une sous-tâche : elle est rangée
+  // dans la tâche (où elle se coche) et quitte le texte de la note.
   async function syncTasks() {
     const note = get(current);
     if (!note) return false;
-    const have = new Set(tasksOf(note.id).map((t) => t.title.trim().toLowerCase()));
+    const keep = [];
+    const subs = new Map(); // titre de la tâche -> sous-tâches écrites en dessous
+    let owner = null;
+    for (const line of note.body.split('\n')) {
+      const m = line.match(TASK_RE);
+      if (m && /^\s+/.test(line) && owner) {
+        subs.set(owner, [...(subs.get(owner) ?? []), `[ ] ${m[1]}`]);
+        continue;
+      }
+      owner = m ? m[1].toLowerCase() : null;
+      keep.push(line);
+    }
     let made = false;
-    for (const title of taskTitles(note.body)) {
-      if (have.has(title.toLowerCase())) continue;
-      have.add(title.toLowerCase());
-      await store.add({ title, note_id: note.id, domain: domainOf(note), due: null });
+    const body = keep.join('\n');
+    if (body !== note.body) {
+      await store.updateNote(note.id, { body });
+      note.body = body;
+      holder.value = body;
       made = true;
+    }
+    const mine = new Map(tasksOf(note.id).map((t) => [t.title.trim().toLowerCase(), t]));
+    for (const title of taskTitles(body)) {
+      const key = title.toLowerCase();
+      const extra = subs.get(key) ?? [];
+      const t = mine.get(key);
+      if (!t) {
+        mine.set(key, await store.add({ title, note_id: note.id, domain: domainOf(note), due: null, notes: extra.join('\n') }));
+        made = true;
+      } else if (extra.length) {
+        const old = (t.notes ?? '').split('\n');
+        const fresh = extra.filter((l) => !old.some((o) => o.replace(/\[[xX]\]/, '[ ]').trim() === l));
+        if (fresh.length) await store.update(t.id, { notes: [t.notes, ...fresh].filter(Boolean).join('\n') });
+        made = true;
+      }
     }
     return made;
   }
@@ -410,6 +439,13 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
       } else if (e.key === 'ArrowDown' && s === v.length && t === v.length && lineIdx < all.length - 1) {
         e.preventDefault();
         edit(lineIdx + 1, 0);
+      } else if (e.key === 'Tab' && /^\s*(?:[-*•]\s+)?\[[ xX]?\]/.test(v)) {
+        // Tab met une tâche en retrait (elle devient sous-tâche de celle du dessus), Maj+Tab la ressort.
+        e.preventDefault();
+        const cut = e.shiftKey ? Math.min(2, v.length - v.trimStart().length) : -2;
+        me.value = cut < 0 ? '  ' + v : v.slice(cut);
+        me.setSelectionRange(Math.max(0, s - cut), Math.max(0, s - cut));
+        typed();
       } else if (e.key === 'Escape') {
         me.blur();
       }

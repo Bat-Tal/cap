@@ -24,10 +24,32 @@ const noteOf = (task) => (task.note_id ? state.notes.find((n) => n.id === task.n
 // ---------- Une ligne de tâche (utilisée dans la to-do et dans les notes) ----------
 
 // stay : la ligne reste en place une fois cochée (dans une note), au lieu de partir vers « Terminé ».
+const SUB_RE = /^\s*\[( |x|X)?\]\s+(.+)$/;
+
+async function toggleSub(task, index, btn) {
+  const lines = (task.notes ?? '').split('\n');
+  const done = /\[[xX]\]/.test(lines[index].match(/^\s*\[[ xX]?\]/)[0]);
+  lines[index] = lines[index].replace(/\[[ xX]?\]/, done ? '[ ]' : '[x]');
+  if (!done && btn) {
+    const r = btn.getBoundingClientRect();
+    confetti(r.left + 9, r.top + r.height / 2, 8, 40);
+  }
+  await store.update(task.id, { notes: lines.join('\n') });
+  await refresh();
+}
+
 // inline : version dépouillée, posée dans le texte d'une note (le rond suffit à dire que c'est une tâche).
 function taskRow(task, { showDate = true, showNote = true, stay = false, inline = false } = {}) {
   const late = !task.done && task.due && task.due < today();
   const note = showNote ? noteOf(task) : null;
+  // Dans le détail d'une tâche, une ligne « [ ] … » est une sous-tâche à cocher ; le reste est du texte.
+  const lines = (task.notes ?? '').split('\n');
+  const subs = lines.map((l, i) => {
+    const m = l.match(SUB_RE);
+    return m && { i, done: /x/i.test(m[1] ?? ''), title: m[2] };
+  }).filter(Boolean);
+  const text = lines.filter((l) => !SUB_RE.test(l)).join('\n').trim();
+  const subsDone = subs.filter((s) => s.done).length;
   const meta = [
     !inline && h('span', { class: 'dot ' + task.domain }),
     !inline && domainLabel(task.domain),
@@ -35,6 +57,7 @@ function taskRow(task, { showDate = true, showNote = true, stay = false, inline 
     showDate && task.due && h('span', { class: late ? 'late' : '' }, label(task.due)),
     !task.done && task.remind_at && h('span', { class: 'bell' }, '🔔 ' + timeOf(task.remind_at)),
     !task.done && task.repeat && h('span', { class: 'bell', title: 'Se répète' }, '↻'),
+    subs.length > 0 && h('span', { class: 'bell' + (subsDone === subs.length ? ' all-done' : '') }, `${subsDone}/${subs.length}`),
   ].filter(Boolean);
   return h('div', { class: 'task' + (task.done ? ' done' : '') + (inline ? ' inline' : '') },
     h('button', {
@@ -48,8 +71,14 @@ function taskRow(task, { showDate = true, showNote = true, stay = false, inline 
       onkeydown: (e) => { if (e.key === 'Enter') openSheet(task); },
     },
       h('span', { class: 'title' }, task.title),
-      !inline && task.notes && h('span', { class: 'detail' }, task.notes),
+      !inline && text && h('span', { class: 'detail' }, text),
       meta.length > 0 && h('span', { class: 'meta' }, meta),
+      subs.length > 0 && h('div', { class: 'subs' }, subs.map((s) =>
+        h('button', {
+          type: 'button', class: 'sub' + (s.done ? ' done' : ''),
+          'aria-label': (s.done ? 'Décocher : ' : 'Cocher : ') + s.title,
+          onclick: (e) => { e.stopPropagation(); toggleSub(task, s.i, e.currentTarget); },
+        }, h('i', { html: CHECK_SVG }), h('span', {}, s.title)))),
       note && h('button', {
         class: 'note-link', type: 'button',
         onclick: (e) => { e.stopPropagation(); notes.open(note.id); },
@@ -435,6 +464,8 @@ function setupSheet() {
 }
 
 // ---------- Démarrage ----------
+
+$('e-notes').placeholder = 'Précisions… Une ligne qui commence par [ ] devient une sous-tâche à cocher.';
 
 const notes = initNotes({ state, store, taskRow, refresh, show, toast });
 const settings = initSettings({ push, isLocal, toast });
