@@ -340,6 +340,89 @@ function renderScreen() {
   else if (state.screen === 'notes') notes.renderList();
   else if (state.screen === 'settings') settings.render();
   else notes.renderTasks();
+  renderSearch();
+}
+
+// ---------- Recherche (accueil, tâches, notes) : cherche à la fois dans les notes et dans les tâches ----------
+
+const SEARCH_SCREENS = ['home', 'tasks', 'notes'];
+const SEARCH_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="2.200" fill="none"/><path d="M16 16l4.500 4.500" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/></svg>';
+// Sans accents ni majuscules : « chomage » trouve « Chômage ».
+const plain = (s) => (s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+function setQuery(q) {
+  state.query = q;
+  for (const s of SEARCH_SCREENS) {
+    const input = $('search-' + s);
+    if (input.value !== q) input.value = q;
+    input.parentElement.classList.toggle('filled', !!q);
+  }
+  renderSearch();
+}
+
+function setupSearch() {
+  for (const s of SEARCH_SCREENS) {
+    const screen = $('screen-' + s);
+    const main = screen.querySelector('main');
+    const input = h('input', {
+      id: 'search-' + s, type: 'search', placeholder: 'Chercher une note ou une tâche', enterkeyhint: 'search',
+      autocomplete: 'off', 'aria-label': 'Chercher une note ou une tâche',
+      oninput: (e) => setQuery(e.target.value),
+      onkeydown: (e) => { if (e.key === 'Escape') setQuery(''); },
+    });
+    screen.querySelector('.top-row').after(h('div', { class: 'search' },
+      h('span', { class: 'search-icon', html: SEARCH_SVG }),
+      input,
+      h('button', { type: 'button', class: 'search-clear', 'aria-label': 'Effacer la recherche', onclick: () => { setQuery(''); input.focus(); } }, '✕'),
+    ));
+    main.before(h('main', { class: 'search-results', id: 'results-' + s, hidden: true }));
+  }
+}
+
+// Un extrait du texte autour du mot trouvé.
+function snippet(text, q) {
+  const at = plain(text).indexOf(q);
+  if (at < 0) return '';
+  const from = Math.max(0, at - 40);
+  const cut = text.slice(from, at + q.length + 80).replace(/\[\[|\]\]|^#+\s*|\*\*/gm, '').replace(/\s+/g, ' ').trim();
+  return (from > 0 ? '… ' : '') + cut + (at + q.length + 80 < text.length ? ' …' : '');
+}
+
+function renderSearch() {
+  const q = plain(state.query ?? '').trim();
+  for (const s of SEARCH_SCREENS) {
+    const on = !!q && s === state.screen;
+    const screen = $('screen-' + s);
+    $('results-' + s).hidden = !on;
+    screen.querySelector('main:not(.search-results)').hidden = on;
+    screen.classList.toggle('searching', on);
+  }
+  if (!q || !SEARCH_SCREENS.includes(state.screen)) return;
+
+  const foundNotes = state.notes
+    .map((n) => ({ n, inTitle: plain(n.title).includes(q), inBody: plain(n.body).includes(q) }))
+    .filter((x) => x.inTitle || x.inBody)
+    .sort((a, b) => Number(b.inTitle) - Number(a.inTitle) || (a.n.title || '').localeCompare(b.n.title || '', 'fr', { numeric: true }));
+  const foundTasks = state.tasks
+    .filter((t) => plain(t.title).includes(q) || plain(t.notes).includes(q))
+    .sort((a, b) => Number(a.done) - Number(b.done) || byDue(a, b));
+
+  const nodes = [];
+  if (foundTasks.length) {
+    nodes.push(h('div', { class: 'group-title' }, `Tâches (${foundTasks.length})`));
+    nodes.push(h('div', { class: 'card' }, foundTasks.map((t) => taskRow(t))));
+  }
+  if (foundNotes.length) {
+    nodes.push(h('div', { class: 'group-title' }, `Notes (${foundNotes.length})`));
+    nodes.push(h('div', { class: 'card' }, foundNotes.map(({ n, inTitle }) =>
+      h('button', { type: 'button', class: 'found-note', onclick: () => notes.open(n.id) },
+        h('span', { class: 'tree-icon page', html: NOTE_SVG }),
+        h('span', { class: 'found-text' },
+          h('strong', {}, n.title || 'Sans titre'),
+          !inTitle && h('small', {}, snippet(n.body, q)))))));
+  }
+  if (!nodes.length) nodes.push(h('div', { class: 'empty' }, h('strong', {}, 'Rien trouvé'), `Aucune note ni tâche ne contient « ${state.query.trim()} ».`));
+  $('results-' + state.screen).replaceChildren(...nodes);
 }
 
 // Une seule source de vérité : on relit tout, puis on redessine l'écran affiché.
@@ -560,6 +643,8 @@ function setupSheet() {
 // ---------- Démarrage ----------
 
 $('e-notes').placeholder = 'Précisions… Une ligne qui commence par [ ] devient une sous-tâche à cocher.';
+
+setupSearch();
 
 const notes = initNotes({ state, store, taskRow, refresh, show, toast });
 const settings = initSettings({ push, isLocal, toast });
