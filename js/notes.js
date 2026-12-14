@@ -4,16 +4,29 @@
 // Les tâches affichées dans une note sont les mêmes objets que dans la to-do : un seul état, partout.
 
 import { $, h, NOTE_SVG, LINK_SVG } from './ui.js';
-import { renderBody, linkedTitles, LINK_RE, taskTitles, maskLinks } from './render.js';
+import { renderBody, renderLine, highlight, linkedTitles, LINK_RE, taskTitles, maskLinks } from './render.js';
 
 const OPEN_KEY = 'cap.notes.open';
+const RECENT_KEY = 'cap.notes.recent';
+const FAV_KEY = 'cap.notes.fav';
+const readIds = (key) => JSON.parse(localStorage.getItem(key) || '[]');
 
 export function initNotes({ state, store, taskRow, refresh, show, toast }) {
   let current = null; // id de la note ouverte
   let openedTitle = ''; // son titre à l'ouverture, pour répercuter un renommage dans les liens
   let timer = null;
   let dirty = false;
-  let editing = false;
+  // Écriture ligne par ligne : seule la ligne touchée repasse en texte brut, le reste garde sa mise en forme.
+  const holder = $('note-body'); // zone masquée qui porte le texte de travail de la note
+  const sug = $('note-suggest');
+  let lineIdx = null; // numéro de la ligne en cours d'écriture
+  let wrap = null;
+  let ta = null;
+  let hl = null;
+  let downLine = null;
+  let after = null;
+  const lines = () => holder.value.split('\n');
+  const setLines = (arr) => { holder.value = arr.join('\n'); };
   const expanded = new Set(JSON.parse(localStorage.getItem(OPEN_KEY) || '[]'));
 
   // ----- Petits outils sur l'arbre et les liens -----
@@ -164,58 +177,68 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
 
   // ----- Une note ouverte -----
 
-  // Le titre et le texte grandissent avec leur contenu, sans barre de défilement interne.
+  // Le titre grandit avec son contenu, sans barre de défilement interne.
   function grow() {
-    for (const el of [$('note-title'), $('note-body')]) {
-      if (el.hidden) continue;
-      el.style.height = 'auto';
-      el.style.height = `${el.scrollHeight + 2}px`;
-    }
+    const el = $('note-title');
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight + 2}px`;
   }
 
   function open(id) {
     const note = get(id);
     if (!note) return false;
+    quitEditor();
     current = id;
     openedTitle = note.title;
     dirty = false;
-    editing = false;
     $('note-title').value = note.title;
-    $('note-body').value = note.body;
+    holder.value = note.body;
     $('note-saved').textContent = '';
-    hideSuggest();
+    localStorage.setItem(RECENT_KEY, JSON.stringify([id, ...readIds(RECENT_KEY).filter((x) => x !== id)].slice(0, 12)));
     show('note'); // redessine la page via renderTasks()
     $('note-main').scrollTop = 0;
     if (!note.title && !note.body) $('note-title').focus();
     return true;
   }
 
-  // Texte : affichage mis en forme, ou zone de saisie quand on écrit (ou que la note est vide).
+  const ctxOf = (note) => ({
+    resolve: byName,
+    onLink: followLink,
+    isChild: (target) => parentOf(target) === note.id,
+    task: (title) => {
+      const t = tasksOf(note.id).find((x) => x.title.trim().toLowerCase() === title.toLowerCase());
+      return t
+        ? taskRow(t, { showNote: false, stay: true, inline: true })
+        : h('div', { class: 'task inline' }, h('span', { class: 'check' }, h('i')), h('div', { class: 'body' }, h('span', { class: 'title' }, title)));
+    },
+  });
+
+  // Dessine le texte. La ligne en cours d'écriture, s'il y en a une, n'est jamais touchée.
   function renderText(note) {
-    const showEditor = editing || !note.body.trim();
-    $('note-body').hidden = !showEditor;
-    $('note-view').hidden = showEditor;
-    if (!showEditor) {
-      $('note-view').replaceChildren(...renderBody(note.body, {
-        resolve: byName,
-        onLink: followLink,
-        isChild: (target) => parentOf(target) === note.id,
-        task: (title) => {
-          const t = tasksOf(note.id).find((x) => x.title.trim().toLowerCase() === title.toLowerCase());
-          return t
-            ? taskRow(t, { showNote: false, stay: true, inline: true })
-            : h('div', { class: 'task inline' }, h('span', { class: 'check' }, h('i')), h('div', { class: 'body' }, h('span', { class: 'title' }, title)));
-        },
-      }));
+    if (!dirty && lineIdx === null) holder.value = note.body;
+    const view = $('note-view');
+    if (!holder.value.trim() && lineIdx === null) {
+      const empty = h('div', { class: 'ln ln-placeholder' }, 'Écris ici… [[ pour un lien vers une page, [ ] en début de ligne pour une tâche.');
+      empty.dataset.i = 0;
+      view.replaceChildren(empty);
+    } else {
+      const els = renderBody(holder.value, ctxOf(note));
+      if (lineIdx !== null && wrap?.parentNode === view) {
+        while (wrap.previousSibling) wrap.previousSibling.remove();
+        while (wrap.nextSibling) wrap.nextSibling.remove();
+        wrap.before(...els.slice(0, lineIdx));
+        wrap.after(...els.slice(lineIdx + 1));
+      } else {
+        view.replaceChildren(...els);
+      }
     }
-    renderChildren(note, showEditor);
+    renderChildren(note);
     grow();
   }
 
   // Sous-pages : celles déjà citées dans le texte n'y sont pas répétées.
-  // Pendant l'écriture, le texte mis en forme est masqué : on les montre donc toutes.
-  function renderChildren(note, all) {
-    const cited = new Set(all ? [] : linkedTitles(note.body));
+  function renderChildren(note) {
+    const cited = new Set(linkedTitles(holder.value));
     const kids = childrenOf(note.id);
     const rest = kids.filter((k) => !cited.has(k.title.trim().toLowerCase()));
     $('note-children-title').textContent = rest.length < kids.length ? 'Autres sous-pages' : 'Sous-pages';
@@ -223,11 +246,11 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
     $('note-children').replaceChildren(
       rest.length
         ? h('div', { class: 'card' }, rest.map((k) => {
-            const n = childrenOf(k.id).length;
+            const nb = childrenOf(k.id).length;
             return h('button', { class: 'page-row', onclick: () => go(k.id) },
               h('span', { class: 'tree-icon page', html: NOTE_SVG }),
               h('span', { class: 'tree-name' + (k.title ? '' : ' untitled') }, name(k)),
-              n > 0 && h('span', { class: 'badge' }, String(n)),
+              nb > 0 && h('span', { class: 'badge' }, String(nb)),
               h('span', { class: 'go' }, '›'),
             );
           }))
@@ -235,20 +258,171 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
     );
   }
 
-  function startEditing() {
+  // ----- La ligne en cours d'écriture -----
+
+  const park = () => { $('note-view').after(sug); hideSuggest(); };
+
+  // Referme la ligne en cours : elle reprend sa mise en forme, sans toucher aux autres.
+  function closeEditor() {
+    if (lineIdx === null) return;
+    const note = get(current);
+    park();
+    const el = note ? renderLine(lines()[lineIdx] ?? '', ctxOf(note)) : h('div', { class: 'ln' });
+    el.dataset.i = lineIdx;
+    wrap.replaceWith(el);
+    lineIdx = null;
+    wrap = ta = hl = null;
+  }
+
+  function quitEditor() {
+    clearTimeout(after);
+    closeEditor();
+  }
+
+  const paint = () => {
+    const note = get(current);
+    if (ta && note) hl.replaceChildren(...highlight(ta.value, ctxOf(note)), '\u200b');
+  };
+
+  // Redessine tout le texte puis rouvre la ligne i (après une coupure ou une fusion de lignes).
+  function rebuild(i, caret) {
     const note = get(current);
     if (!note) return;
-    editing = true;
-    if (!dirty) $('note-body').value = note.body;
-    renderText(note);
-    $('note-body').focus();
+    park();
+    lineIdx = null;
+    wrap = ta = hl = null;
+    $('note-view').replaceChildren(...renderBody(holder.value, ctxOf(note)));
+    edit(i, caret);
   }
+
+  // Après avoir quitté l'écriture : on enregistre, et les lignes « [ ] … » deviennent de vraies tâches.
+  async function settle() {
+    const id = current;
+    await save();
+    if (current !== id || lineIdx !== null) return;
+    if (await syncTasks()) return refresh();
+    if (get(current)) renderTasks();
+  }
+
+  function typed() {
+    const me = ta;
+    if (!me) return;
+    const arr = lines();
+    if (me.value.includes('\n')) { // collage de plusieurs lignes, ou touche Entrée non interceptée
+      const parts = me.value.split('\n');
+      arr.splice(lineIdx, 1, ...parts);
+      setLines(arr);
+      touched();
+      return rebuild(lineIdx + parts.length - 1);
+    }
+    arr[lineIdx] = me.value;
+    setLines(arr);
+    paint();
+    touched();
+    suggest();
+  }
+
+  function edit(i, caret = null) {
+    const note = get(current);
+    if (!note) return;
+    clearTimeout(after);
+    closeEditor();
+    const arr = lines();
+    i = Math.max(0, Math.min(i, arr.length - 1));
+    lineIdx = i;
+    const me = h('textarea', { class: 'ln-input', rows: '1', 'aria-label': 'Ligne de la note', autocapitalize: 'sentences' });
+    me.value = arr[i];
+    ta = me;
+    hl = h('div', { class: 'ln-hl', 'aria-hidden': 'true' });
+    wrap = h('div', { class: 'ln ln-edit' }, h('div', { class: 'ln-box' }, hl, me), sug);
+    wrap.dataset.i = i;
+    const view = $('note-view');
+    const old = view.children[i];
+    if (old) old.replaceWith(wrap); else view.replaceChildren(wrap);
+    paint();
+    me.focus();
+    const c = caret ?? me.value.length;
+    me.setSelectionRange(c, c);
+
+    me.addEventListener('input', typed);
+    me.addEventListener('blur', () => {
+      if (ta !== me) return;
+      closeEditor();
+      after = setTimeout(settle, 250);
+    });
+
+    // Crochets façon Obsidian : [ entoure la sélection, ou pose la paire [] autour du curseur.
+    me.addEventListener('beforeinput', (e) => {
+      if (e.inputType !== 'insertText' || e.isComposing) return;
+      const { selectionStart: s, selectionEnd: t, value: v } = me;
+      if (e.data === '[') {
+        e.preventDefault();
+        me.value = v.slice(0, s) + '[' + v.slice(s, t) + ']' + v.slice(t);
+        me.setSelectionRange(s + 1, t + 1);
+        typed();
+      } else if (e.data === ']' && s === t && v[s] === ']') {
+        e.preventDefault();
+        me.setSelectionRange(s + 1, s + 1);
+        suggest();
+      }
+    });
+
+    me.addEventListener('keydown', (e) => {
+      if (e.isComposing) return;
+      const { selectionStart: s, selectionEnd: t, value: v } = me;
+      const all = lines();
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        if (!sug.hidden && sug.firstChild) return sug.firstChild.click();
+        // Une liste ou une série de tâches continue toute seule ; une ligne vide de liste l'arrête.
+        const prefix = v.match(/^(\s*(?:[-*•]\s+)?\[[ xX]?\]\s+|\s*[-*•]\s+)/)?.[0] ?? '';
+        if (prefix && v.trim() === prefix.trim()) {
+          all[lineIdx] = '';
+          setLines(all);
+          touched();
+          return rebuild(lineIdx, 0);
+        }
+        const next = prefix.replace(/\[[xX]\]/, '[ ]');
+        all.splice(lineIdx, 1, v.slice(0, s), (s >= prefix.length ? next : '') + v.slice(t));
+        setLines(all);
+        touched();
+        rebuild(lineIdx + 1, s >= prefix.length ? next.length : 0);
+      } else if (e.key === 'Backspace' && s === 0 && t === 0 && lineIdx > 0) {
+        e.preventDefault();
+        const at = all[lineIdx - 1].length;
+        all.splice(lineIdx - 1, 2, all[lineIdx - 1] + v);
+        setLines(all);
+        touched();
+        rebuild(lineIdx - 1, at);
+      } else if (e.key === 'Backspace' && s === t && v[s - 1] === '[' && v[s] === ']') {
+        e.preventDefault();
+        me.value = v.slice(0, s - 1) + v.slice(s + 1);
+        me.setSelectionRange(s - 1, s - 1);
+        typed();
+      } else if (e.key === 'ArrowUp' && s === 0 && t === 0 && lineIdx > 0) {
+        e.preventDefault();
+        edit(lineIdx - 1);
+      } else if (e.key === 'ArrowDown' && s === v.length && t === v.length && lineIdx < all.length - 1) {
+        e.preventDefault();
+        edit(lineIdx + 1, 0);
+      } else if (e.key === 'Escape') {
+        me.blur();
+      }
+    });
+    me.addEventListener('keyup', suggest);
+    me.addEventListener('click', suggest);
+  }
+
+  const startEditing = () => edit(0);
 
   // Redessine tout ce qui entoure le texte. Le texte en cours de saisie n'est jamais touché.
   function renderTasks() {
     const note = get(current);
     if (!note) return;
     const path = ancestors(note);
+
+    $('note-fav').textContent = readIds(FAV_KEY).includes(note.id) ? '★' : '☆';
+    $('note-fav').classList.toggle('on', readIds(FAV_KEY).includes(note.id));
 
     // Fil d'Ariane
     $('note-crumbs').replaceChildren(
@@ -260,11 +434,10 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
     if (!dirty && document.activeElement !== $('note-title')) $('note-title').value = note.title;
     renderText(note);
 
-    // Tâches liées : celles placées dans le texte n'y sont pas répétées
-    // (sauf pendant l'écriture, où le texte mis en forme est masqué).
+    // Tâches liées : celles placées dans le texte n'y sont pas répétées.
     const tasks = tasksOf(note.id).sort((a, b) =>
       Number(a.done) - Number(b.done) || a.created_at.localeCompare(b.created_at));
-    const inText = new Set($('note-view').hidden ? [] : taskTitles(note.body).map((t) => t.toLowerCase()));
+    const inText = new Set(taskTitles(holder.value).map((t) => t.toLowerCase()));
     const rest = tasks.filter((t) => !inText.has(t.title.trim().toLowerCase()));
     const done = tasks.filter((t) => t.done).length;
     $('note-tasks-title').textContent = rest.length < tasks.length ? 'Autres tâches' : 'Tâches';
@@ -317,6 +490,7 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
 
   // Transforme en lien un titre écrit en clair (suggestion acceptée).
   async function applyIdea(s) {
+    quitEditor();
     await save();
     const from = get(s.from.id);
     const to = get(s.to.id);
@@ -325,7 +499,7 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
     if (at < 0) return refresh();
     const body = linked(from.body, at, at + to.title.trim().length, to.title.trim());
     await store.updateNote(from.id, { body });
-    if (from.id === current) $('note-body').value = body;
+    if (from.id === current) holder.value = body;
     await refresh();
     toast('Lien créé 🔗');
   }
@@ -336,12 +510,14 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
 
   function readSelection() {
     if (state.screen !== 'note' || !current) return null;
-    const el = $('note-body');
+    const el = ta;
     let s = null;
-    if (document.activeElement === el && !el.hidden) {
+    if (el && document.activeElement === el) {
       if (el.selectionStart === el.selectionEnd) return null;
+      if (el.value.slice(el.selectionStart - 2, el.selectionStart) === '[[') return null; // déjà un lien
       const raw = el.value.slice(el.selectionStart, el.selectionEnd);
-      const start = el.selectionStart + (raw.length - raw.trimStart().length);
+      const base = lines().slice(0, lineIdx).reduce((sum, l) => sum + l.length + 1, 0);
+      const start = base + el.selectionStart + (raw.length - raw.trimStart().length);
       s = { mode: 'edit', text: raw.trim(), start, end: start + raw.trim().length };
     } else {
       const g = window.getSelection();
@@ -375,6 +551,7 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
   async function applySelection() {
     const s = picked;
     if (!s) return;
+    quitEditor();
     await save();
     const note = get(current);
     if (!note) return;
@@ -394,7 +571,7 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
     if (!target) await store.addNote({ title: s.text, parent_id: note.id });
     const body = linked(note.body, start, end, target ? target.title.trim() : s.text);
     await store.updateNote(note.id, { body });
-    $('note-body').value = body;
+    holder.value = body;
     window.getSelection()?.removeAllRanges();
     $('sel-menu').hidden = true;
     picked = null;
@@ -408,7 +585,7 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
     clearTimeout(timer);
     if (!dirty || !current) return;
     dirty = false;
-    const patch = { title: $('note-title').value.replace(/\s+/g, ' ').trim(), body: $('note-body').value };
+    const patch = { title: $('note-title').value.replace(/\s+/g, ' ').trim(), body: holder.value };
     await store.updateNote(current, patch);
     const local = get(current);
     if (local) Object.assign(local, patch);
@@ -426,6 +603,7 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
   // des autres notes, et jette une note restée entièrement vide.
   async function close() {
     if (!current) return;
+    quitEditor();
     await save();
     await syncTasks();
     const note = get(current);
@@ -445,7 +623,6 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
       if (empty) await store.removeNote(note.id);
     }
     current = null;
-    editing = false;
     hideSuggest();
   }
 
@@ -483,36 +660,40 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
   // ----- Suggestions pendant la saisie de [[ -----
 
   function hideSuggest() {
-    $('note-suggest').hidden = true;
-    $('note-suggest').replaceChildren();
+    sug.hidden = true;
+    sug.replaceChildren();
   }
 
+  // Recherche en direct : dès que le curseur est dans [[ … ]], les pages qui correspondent s'affichent.
   function suggest() {
-    const el = $('note-body');
+    const el = ta;
+    if (!el) return hideSuggest();
     const before = el.value.slice(0, el.selectionStart);
-    const m = before.match(/\[\[([^\[\]\n]*)$/);
+    const m = before.match(/\[\[([^\[\]\n|]*)$/);
     if (!m) return hideSuggest();
-    const q = m[1].toLowerCase();
+    const q = (m[1] + el.value.slice(el.selectionStart, el.selectionEnd)).trim().toLowerCase();
     const found = state.notes
-      .filter((n) => n.id !== current && n.title && n.title.toLowerCase().includes(q))
-      .sort(byTitle)
+      .filter((x) => x.id !== current && x.title && x.title.toLowerCase().includes(q))
+      .sort((a, b) => Number(!a.title.toLowerCase().startsWith(q)) - Number(!b.title.toLowerCase().startsWith(q)) || byTitle(a, b))
       .slice(0, 6);
     if (!found.length) return hideSuggest();
-    $('note-suggest').replaceChildren(...found.map((n) =>
+    sug.replaceChildren(...found.map((x) =>
       h('button', {
         type: 'button', class: 'chip',
-        onclick: () => {
-          let after = el.value.slice(el.selectionStart);
-          if (after.startsWith(']]')) after = after.slice(2);
-          const head = before.slice(0, m.index) + `[[${n.title}]]`;
-          el.value = head + after;
+        onclick: (e) => {
+          e.stopPropagation(); // sinon le tap remonte jusqu'au texte et ouvre une ligne
+          // Le lien remplace tout ce qui se trouve entre [[ et ]].
+          let rest = el.value.slice(el.selectionEnd);
+          const close = rest.match(/^[^\[\]\n]*\]\]/);
+          if (close) rest = rest.slice(close[0].length);
+          const head = before.slice(0, m.index) + `[[${x.title}]]`;
+          el.value = head + rest;
           el.setSelectionRange(head.length, head.length);
+          typed();
           hideSuggest();
-          grow();
-          touched();
         },
-      }, n.title)));
-    $('note-suggest').hidden = false;
+      }, x.title)));
+    sug.hidden = false;
   }
 
   // ----- Événements -----
@@ -522,28 +703,41 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
     if (e.key === 'Enter') { e.preventDefault(); startEditing(); }
   });
 
-  $('note-body').addEventListener('input', () => { grow(); touched(); suggest(); });
-  $('note-body').addEventListener('blur', async () => {
-    const id = current;
-    await save();
-    editing = false;
-    hideSuggest();
-    if (current !== id) return;
-    // Les lignes « [ ] … » fraîchement écrites deviennent de vraies tâches.
-    if (await syncTasks()) return refresh();
-    if (get(current)) renderTasks();
-  });
   // Un tap sur une suggestion ne doit pas faire perdre le focus de la zone de saisie.
-  $('note-suggest').addEventListener('pointerdown', (e) => e.preventDefault());
+  sug.addEventListener('pointerdown', (e) => e.preventDefault());
 
-  // Un tap dans le texte passe en écriture, sauf si on vient d'y sélectionner quelque chose.
-  $('note-view').addEventListener('click', () => {
+  // Un tap sur une ligne la passe en écriture (sauf si on vient d'y sélectionner du texte).
+  // Un tap sous le texte ouvre une nouvelle ligne à la fin.
+  $('note-view').addEventListener('pointerdown', (e) => {
+    const l = e.target.closest('.ln');
+    downLine = l && !l.classList.contains('ln-edit') ? Number(l.dataset.i) : null;
+  });
+  $('note-view').addEventListener('click', (e) => {
+    if (e.target.closest('.ln-edit') || !get(current)) return;
     if (!window.getSelection()?.isCollapsed) return;
-    startEditing();
+    const l = e.target.closest('.ln');
+    let i = l ? Number(l.dataset.i) : downLine;
+    if (i == null) {
+      const arr = lines();
+      if (arr[arr.length - 1].trim()) {
+        arr.push('');
+        setLines(arr);
+        touched();
+        return rebuild(arr.length - 1);
+      }
+      i = arr.length - 1;
+    }
+    edit(i);
+  });
+
+  $('note-fav').addEventListener('click', () => {
+    if (!current) return;
+    const ids = readIds(FAV_KEY);
+    localStorage.setItem(FAV_KEY, JSON.stringify(ids.includes(current) ? ids.filter((x) => x !== current) : [current, ...ids]));
+    renderTasks();
   });
 
   document.addEventListener('selectionchange', renderSelection);
-  $('note-body').addEventListener('select', renderSelection);
   // Un tap sur le menu ne doit ni effacer la sélection ni faire perdre le focus.
   $('sel-menu').addEventListener('pointerdown', (e) => e.preventDefault());
 
@@ -577,8 +771,8 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
     const up = parentOf(note);
     for (const k of kids) await store.updateNote(k.id, { parent_id: up });
     await store.removeNote(note.id);
+    quitEditor();
     current = null;
-    editing = false;
     await refresh();
     if (up && get(up)) open(up);
     else show('notes');
@@ -598,5 +792,13 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
   // Si on ferme ou met l'app en arrière-plan, on n'attend pas la fin du délai pour enregistrer.
   document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
 
-  return { renderList, renderTasks, open, leave, current: () => current };
+  // Pour l'accueil : les notes favorites, puis les dernières ouvertes sur cet appareil.
+  function home() {
+    const favs = readIds(FAV_KEY).map(get).filter(Boolean);
+    const seen = new Set(favs.map((x) => x.id));
+    const recents = readIds(RECENT_KEY).map(get).filter((x) => x && !seen.has(x.id)).slice(0, 6);
+    return { favs, recents };
+  }
+
+  return { renderList, renderTasks, open, leave, home, current: () => current };
 }

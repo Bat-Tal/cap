@@ -94,6 +94,14 @@
     </main>
   </section>
 
+  <!-- Écran Accueil (PC) -->
+  <section class="screen" id="screen-home" hidden>
+    <header class="top">
+      <div class="top-row"><h1>Accueil</h1></div>
+    </header>
+    <main id="home"></main>
+  </section>
+
   <!-- Écran Réglages -->
   <section class="screen" id="screen-settings" hidden>
     <header class="top">
@@ -121,13 +129,14 @@
       <button id="note-back" class="ghost">‹ <span id="note-back-label">Notes</span></button>
       <span class="spacer"></span>
       <span id="note-saved" class="sub"></span>
+      <button id="note-fav" class="fav" aria-label="Favorite">☆</button>
       <button id="note-delete" class="danger">Supprimer</button>
     </header>
     <main id="note-main">
       <nav id="note-crumbs" class="crumbs" aria-label="Emplacement"></nav>
       <textarea id="note-title" class="note-title" rows="1" placeholder="Titre" aria-label="Titre de la note"></textarea>
-      <div id="note-view" class="note-view" hidden></div>
-      <textarea id="note-body" class="note-body" rows="3" placeholder="Écris ici… [[ pour un lien vers une page, [ ] en début de ligne pour une tâche." aria-label="Contenu de la note"></textarea>
+      <div id="note-view" class="note-view"></div>
+      <textarea id="note-body" hidden aria-hidden="true" tabindex="-1"></textarea>
       <div id="note-suggest" class="chips suggest" hidden></div>
 
       <div class="group-title" id="note-children-title">Sous-pages</div>
@@ -164,6 +173,10 @@
   <div id="toast" class="toast" role="status" hidden></div>
 
   <nav class="tabbar" id="tabbar" aria-label="Modules" hidden>
+    <button data-screen="home" class="desk-only">
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6h-6v6H4z" stroke="currentColor" stroke-width="2" stroke-linejoin="round" fill="none"/></svg>
+      Accueil
+    </button>
     <button data-screen="tasks" class="on">
       <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2" fill="none"/><path d="M8 12.5l3 3 5-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
       Tâches

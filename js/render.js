@@ -52,57 +52,44 @@ function inline(text, ctx) {
   return out;
 }
 
-// ctx.resolve(titre) renvoie la note correspondante ou null ; ctx.onLink(titre, note) gère le tap.
+// Une ligne du texte donne un bloc. ctx.resolve(titre) renvoie la note correspondante ou null ;
+// ctx.onLink(titre, note) gère le tap ; ctx.task(titre) dessine une tâche placée dans le texte.
+export function renderLine(line, ctx) {
+  const todo = ctx.task && line.match(TASK_RE);
+  if (todo) return h('div', { class: 'ln ln-task' }, ctx.task(todo[1]));
+  const heading = line.match(/^(#{1,3})\s+(.+)/);
+  if (heading) return h('h' + (heading[1].length + 1), { class: 'ln' }, inline(heading[2], ctx));
+  const bullet = line.match(/^\s*[-*•]\s+(.+)/);
+  if (bullet) return h('div', { class: 'ln ln-li' }, inline(bullet[1], ctx));
+  if (!line.trim()) return h('div', { class: 'ln ln-empty' });
+  return h('div', { class: 'ln ln-p' }, inline(line, ctx));
+}
+
 export function renderBody(text, ctx) {
-  const blocks = [];
-  let para = [];
-  let list = null;
-  let todos = null;
+  return text.split('\n').map((line, i) => {
+    const el = renderLine(line, ctx);
+    el.dataset.i = i;
+    return el;
+  });
+}
 
-  const flushTodos = () => {
-    if (todos) blocks.push(todos);
-    todos = null;
-  };
-  const flushPara = () => {
-    if (!para.length) return;
-    const kids = [];
-    para.forEach((line, i) => {
-      if (i) kids.push(h('br'));
-      kids.push(...inline(line, ctx));
-    });
-    blocks.push(h('p', {}, kids));
-    para = [];
-  };
-  const flushList = () => {
-    if (list) blocks.push(list);
-    list = null;
-  };
-
-  for (const line of text.split('\n')) {
-    const heading = line.match(/^(#{1,3})\s+(.+)/);
-    const bullet = line.match(/^\s*[-*•]\s+(.+)/);
-    const todo = ctx.task && line.match(TASK_RE);
-    if (todo) {
-      flushPara(); flushList();
-      todos ??= h('div', { class: 'inline-tasks' });
-      todos.append(ctx.task(todo[1]));
-      continue;
-    }
-    flushTodos();
-    if (heading) {
-      flushPara(); flushList();
-      blocks.push(h('h' + (heading[1].length + 1), {}, inline(heading[2], ctx)));
-    } else if (bullet) {
-      flushPara();
-      list ??= h('ul');
-      list.append(h('li', {}, inline(bullet[1], ctx)));
-    } else if (!line.trim()) {
-      flushPara(); flushList();
-    } else {
-      flushList();
-      para.push(line);
-    }
+// La ligne en cours d'écriture : le texte brut, avec les liens et les marques en couleur.
+// Seule la couleur change (jamais la graisse ni la taille), pour rester aligné sur la saisie.
+export function highlight(line, ctx) {
+  const out = [];
+  let rest = line;
+  const mark = line.match(/^(\s*(?:[-*•]\s+)?\[[ xX]?\]\s|#{1,3}\s|\s*[-*•]\s)/);
+  if (mark) {
+    out.push(h('span', { class: 'hl-mark' }, mark[0]));
+    rest = line.slice(mark[0].length);
   }
-  flushPara(); flushList(); flushTodos();
-  return blocks;
+  let last = 0;
+  for (const m of rest.matchAll(/\[\[([^\[\]\n|]*)(?:\|[^\[\]\n]*)?\]\]/g)) {
+    if (m.index > last) out.push(rest.slice(last, m.index));
+    const target = m[1].trim() ? ctx.resolve(m[1]) : null;
+    out.push(h('span', { class: target ? (ctx.isChild?.(target) ? 'hl-page' : 'hl-link') : 'hl-ghost' }, m[0]));
+    last = m.index + m[0].length;
+  }
+  if (last < rest.length) out.push(rest.slice(last));
+  return out;
 }

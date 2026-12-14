@@ -223,7 +223,7 @@ window.addEventListener('popstate', async (e) => {
 
 function show(screen) {
   state.screen = screen;
-  for (const s of ['login', 'tasks', 'notes', 'note', 'settings']) $('screen-' + s).hidden = s !== screen;
+  for (const s of ['login', 'home', 'tasks', 'notes', 'note', 'settings']) $('screen-' + s).hidden = s !== screen;
   $('tabbar').hidden = screen === 'login';
   if (screen === 'login') return;
   remember(screen);
@@ -233,8 +233,38 @@ function show(screen) {
   renderScreen();
 }
 
+// Accueil (PC) : les tâches du jour, puis les notes favorites et vues récemment.
+// Le titre de chaque section ouvre l'onglet correspondant.
+const isDesktop = () => window.matchMedia('(min-width: 900px)').matches;
+
+function renderHome() {
+  const t = today();
+  const due = state.tasks.filter((x) => !x.done && x.due && x.due <= t).sort((a, b) => a.due.localeCompare(b.due));
+  const { favs, recents } = notes.home();
+  const grid = (list, star) => h('div', { class: 'home-grid' }, list.map((n) =>
+    h('button', { class: 'home-note card', onclick: () => notes.open(n.id) },
+      h('span', { class: 'tree-icon page', html: NOTE_SVG }),
+      h('span', { class: 'tree-name' }, n.title || 'Sans titre'),
+      star && h('span', { class: 'star' }, '★'),
+    )));
+  $('home').replaceChildren(...[
+    h('button', { class: 'home-title', onclick: () => show('tasks') }, "Aujourd'hui", h('span', { class: 'go' }, '›')),
+    due.length
+      ? h('div', { class: 'card' }, due.map((x) => taskRow(x)))
+      : h('p', { class: 'hint' }, "Rien à faire aujourd'hui 🎉"),
+    h('hr', { class: 'home-sep' }),
+    h('button', { class: 'home-title', onclick: () => show('notes') }, 'Notes', h('span', { class: 'go' }, '›')),
+    favs.length > 0 && h('div', { class: 'group-title' }, 'Favorites'),
+    favs.length > 0 && grid(favs, true),
+    recents.length > 0 && h('div', { class: 'group-title' }, 'Vues récemment'),
+    recents.length > 0 && grid(recents, false),
+    !favs.length && !recents.length && h('p', { class: 'hint' }, "Les notes que tu ouvres apparaîtront ici. L'étoile en haut d'une note la garde en favorite."),
+  ].filter(Boolean));
+}
+
 function renderScreen() {
   if (state.screen === 'tasks') renderTasks();
+  else if (state.screen === 'home') renderHome();
   else if (state.screen === 'notes') notes.renderList();
   else if (state.screen === 'settings') settings.render();
   else notes.renderTasks();
@@ -444,7 +474,7 @@ async function enter() {
     toast('Impossible de charger tes données. Vérifie ta connexion.');
   }
   $('logout').hidden = isLocal;
-  show('tasks');
+  show(isDesktop() ? 'home' : 'tasks');
   await refresh();
 }
 
