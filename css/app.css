@@ -507,3 +507,8 @@ button:disabled { opacity: .5; }
 .sub.done i svg { opacity: 1; }
 .sub.done span { color: var(--muted); text-decoration: line-through; }
 .meta .all-done { color: var(--d-micro); font-weight: 600; }
+
+/* Le rond de la tâche reste en haut, à hauteur du titre, même quand la tâche est longue. */
+.check { align-self: flex-start; }
+.task:has(.subs) > .check, .task:has(.detail) > .check { min-height: 42px; }
+.task.inline:has(.subs) > .check { min-height: 34px; }
