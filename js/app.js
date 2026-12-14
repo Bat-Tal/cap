@@ -24,6 +24,13 @@ const noteOf = (task) => (task.note_id ? state.notes.find((n) => n.id === task.n
 // ---------- Une ligne de tâche (utilisée dans la to-do et dans les notes) ----------
 
 // stay : la ligne reste en place une fois cochée (dans une note), au lieu de partir vers « Terminé ».
+const COMPACT_KEY = 'cap.subs.compact';
+document.body.classList.toggle('subs-compact', localStorage.getItem(COMPACT_KEY) === '1');
+function toggleCompact() {
+  const on = document.body.classList.toggle('subs-compact');
+  localStorage.setItem(COMPACT_KEY, on ? '1' : '0');
+}
+
 const SUB_RE = /^\s*\[( |x|X)?\]\s+(.+)$/;
 
 async function toggleSub(task, index, btn) {
@@ -57,7 +64,12 @@ function taskRow(task, { showDate = true, showNote = true, stay = false, inline 
     showDate && task.due && h('span', { class: late ? 'late' : '' }, label(task.due)),
     !task.done && task.remind_at && h('span', { class: 'bell' }, '🔔 ' + timeOf(task.remind_at)),
     !task.done && task.repeat && h('span', { class: 'bell', title: 'Se répète' }, '↻'),
-    subs.length > 0 && h('span', { class: 'bell' + (subsDone === subs.length ? ' all-done' : '') }, `${subsDone}/${subs.length}`),
+    // Le compteur replie ou déplie les sous-tâches de toutes les tâches d'un coup (mode aperçu).
+    subs.length > 0 && h('span', {
+      class: 'subs-toggle' + (subsDone === subs.length ? ' all-done' : ''),
+      role: 'button', tabindex: '0', title: 'Replier ou déplier toutes les sous-tâches',
+      onclick: (e) => { e.stopPropagation(); toggleCompact(); },
+    }, `${subsDone}/${subs.length}`),
   ].filter(Boolean);
   return h('div', { class: 'task' + (task.done ? ' done' : '') + (inline ? ' inline' : '') },
     h('button', {
