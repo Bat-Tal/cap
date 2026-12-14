@@ -14,6 +14,7 @@ const state = {
   domain: 'all',
   tasks: [],
   notes: [],
+  archived: [], // pages supprimées, gardées dans la corbeille
   draft: { due: today(), domain: 'perso' },
   editing: null,
   editDomain: 'perso',
@@ -343,7 +344,7 @@ function renderScreen() {
 
 // Une seule source de vérité : on relit tout, puis on redessine l'écran affiché.
 async function refresh() {
-  [state.tasks, state.notes] = await Promise.all([store.list(), store.listNotes()]);
+  [state.tasks, state.notes, state.archived] = await Promise.all([store.list(), store.listNotes(), store.listArchived()]);
   renderScreen();
 }
 
@@ -442,6 +443,43 @@ function renderSheetStatus() {
   $('e-status').replaceChildren(pick('', 'À faire'), pick('doing', '⏳ En cours'));
 }
 
+// « Note liée » : on tape pour chercher une page, ou pour en créer une du nom saisi.
+const noteMatches = (q) => state.notes
+  .filter((n) => n.title && n.title.toLowerCase().includes(q))
+  .sort((a, b) => Number(!a.title.toLowerCase().startsWith(q)) - Number(!b.title.toLowerCase().startsWith(q))
+    || a.title.localeCompare(b.title, 'fr', { numeric: true }))
+  .slice(0, 6);
+const noteNamed = (text) => state.notes.find((n) => n.title.trim().toLowerCase() === text.trim().toLowerCase());
+
+function suggestNote() {
+  const input = $('e-note');
+  const box = $('e-note-suggest');
+  const text = input.value.trim();
+  state.editNote = null;
+  state.editNoteCreate = false;
+  const pick = (label, cls, fn) => h('button', { type: 'button', class: 'chip' + cls, onclick: () => { fn(); box.hidden = true; } }, label);
+  const chips = noteMatches(text.toLowerCase()).map((n) =>
+    pick(n.title, '', () => { input.value = n.title; state.editNote = n.id; }));
+  if (text && !noteNamed(text)) chips.push(pick(`+ Créer « ${text} »`, ' create', () => { state.editNoteCreate = true; }));
+  box.replaceChildren(...chips);
+  box.hidden = !chips.length;
+}
+
+// La page choisie à l'enregistrement : celle qu'on a touchée, sinon celle du même nom,
+// sinon la plus proche ; s'il n'y en a aucune (ou si on l'a demandé), elle est créée.
+async function resolveNote() {
+  const text = $('e-note').value.trim();
+  if (!text) return null;
+  if (state.editNote && state.notes.some((n) => n.id === state.editNote)) return state.editNote;
+  const same = noteNamed(text);
+  if (same) return same.id;
+  const close = noteMatches(text.toLowerCase())[0];
+  if (close && !state.editNoteCreate) return close.id;
+  const created = await store.addNote({ title: text });
+  toast('Page créée ✨');
+  return created.id;
+}
+
 function openSheet(task) {
   state.editing = task.id;
   state.editDomain = task.domain;
@@ -452,11 +490,10 @@ function openSheet(task) {
   $('e-repeat').value = task.repeat ?? '';
   state.editStatus = task.status === 'doing' ? 'doing' : '';
   renderSheetStatus();
-  const sorted = [...state.notes].sort((a, b) => (a.title || '').localeCompare(b.title || '', 'fr'));
-  $('e-note').replaceChildren(
-    h('option', { value: '' }, 'Aucune'),
-    ...sorted.map((n) => h('option', { value: n.id, selected: n.id === task.note_id }, n.title || 'Sans titre')),
-  );
+  const linkedNote = noteOf(task);
+  state.editNote = linkedNote?.id ?? null;
+  $('e-note').value = linkedNote ? linkedNote.title || 'Sans titre' : '';
+  $('e-note-suggest').hidden = true;
   renderSheetDomains();
   $('sheet').showModal();
   $('e-title').blur();
@@ -465,6 +502,9 @@ function openSheet(task) {
 function setupSheet() {
   const sheet = $('sheet');
   $('e-due-clear').addEventListener('click', () => { $('e-due').value = ''; });
+  $('e-note').addEventListener('input', suggestNote);
+  $('e-note').addEventListener('focus', () => { $('e-note').select(); });
+  $('e-note').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('e-note-suggest').querySelector('button')?.click(); } });
   $('e-cancel').addEventListener('click', () => sheet.close());
   sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.close(); });
 
@@ -489,7 +529,7 @@ function setupSheet() {
       domain: state.editDomain,
       due,
       notes: $('e-notes').value.trim(),
-      note_id: $('e-note').value || null,
+      note_id: await resolveNote(),
     };
     // Ces champs ne sont envoyés que s'ils changent, pour rester compatible avec une base pas encore à jour.
     if ((before?.remind_at ?? null) !== remind_at && !(before?.remind_at && remind_at && +new Date(before.remind_at) === +new Date(remind_at))) {

@@ -543,3 +543,16 @@ body.subs-compact .subs { display: none; }
 .task.doing .check svg { opacity: 1; color: var(--accent); }
 .task.doing .body { opacity: .6; }
 .check { touch-action: manipulation; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+
+/* ---------- Note liée (recherche) et corbeille ---------- */
+.field input[type="text"] {
+  border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: inherit;
+  padding: 0 14px; outline: none; height: 48px; width: 100%;
+}
+.chip.create { border-style: dashed; color: var(--accent); }
+.trash { margin-top: 22px; }
+.trash-row { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--line); }
+.trash-row:first-child { border-top: 0; }
+.trash-name { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.trash-name small { color: var(--muted); font-size: 13px; }
+.chip.danger { color: var(--danger); }

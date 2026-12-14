@@ -200,13 +200,38 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
 
   function renderList() {
     const roots = childrenOf(null);
-    if (!roots.length) {
-      $('notes-list').replaceChildren(
-        h('div', { class: 'empty' }, h('strong', {}, 'Aucune note'), 'Crée la première avec le bouton + en haut.'),
-      );
-      return;
-    }
-    $('notes-list').replaceChildren(h('div', { class: 'card tree' }, roots.flatMap((n) => treeRow(n, 0))));
+    const wasOpen = $('notes-list').querySelector('details.trash')?.open;
+    $('notes-list').replaceChildren(...[
+      roots.length
+        ? h('div', { class: 'card tree' }, roots.flatMap((n) => treeRow(n, 0)))
+        : h('div', { class: 'empty' }, h('strong', {}, 'Aucune note'), 'Crée la première avec le bouton + en haut.'),
+      trash(),
+    ].filter(Boolean));
+    if (wasOpen) $('notes-list').querySelector('details.trash')?.setAttribute('open', '');
+  }
+
+  // Corbeille : les pages supprimées y restent, on peut les remettre en place ou les effacer pour de bon.
+  function trash() {
+    const gone = [...(state.archived ?? [])].sort((a, b) => (b.archived_at ?? '').localeCompare(a.archived_at ?? ''));
+    if (!gone.length) return null;
+    const day = (iso) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+    return h('details', { class: 'done-group trash' },
+      h('summary', {}, `Corbeille (${gone.length})`),
+      h('div', { class: 'card' }, gone.map((n) =>
+        h('div', { class: 'trash-row' },
+          h('span', { class: 'tree-icon page', html: NOTE_SVG }),
+          h('span', { class: 'trash-name' }, name(n), h('small', {}, `Supprimée le ${day(n.archived_at)}`)),
+          h('button', { type: 'button', class: 'chip', onclick: async () => {
+            await store.restoreNote(n.id);
+            await refresh();
+            toast('Page restaurée ♻️');
+          } }, 'Restaurer'),
+          h('button', { type: 'button', class: 'chip danger', 'aria-label': 'Effacer définitivement', onclick: async () => {
+            if (!confirm(`Effacer définitivement « ${name(n)} » ? C'est irréversible.`)) return;
+            await store.removeNote(n.id);
+            await refresh();
+          } }, 'Effacer')))),
+    );
   }
 
   // ----- Une note ouverte -----
@@ -808,13 +833,13 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
     const nt = tasksOf(note.id).length;
     const parts = [];
     if (kids.length) parts.push(`Ses ${kids.length} sous-page${kids.length > 1 ? 's' : ''} remonteront d'un niveau.`);
-    if (nt) parts.push(`Ses ${nt} tâche${nt > 1 ? 's' : ''} resteront dans la to-do, sans lien.`);
-    if (!confirm(['Supprimer cette note ?', ...parts].join(' '))) return;
+    if (nt) parts.push(`Ses ${nt} tâche${nt > 1 ? 's' : ''} resteront dans la to-do.`);
+    if (!confirm(['Mettre cette note à la corbeille ? Tu pourras la restaurer depuis l\'onglet Notes.', ...parts].join(' '))) return;
     clearTimeout(timer);
     dirty = false;
     const up = parentOf(note);
     for (const k of kids) await store.updateNote(k.id, { parent_id: up });
-    await store.removeNote(note.id);
+    await store.archiveNote(note.id);
     quitEditor();
     current = null;
     await refresh();

@@ -234,10 +234,11 @@
         <span>Détail</span>
         <textarea id="e-notes" rows="3" placeholder="Précisions, lien, référence…"></textarea>
       </label>
-      <label class="field">
+      <div class="field">
         <span>Note liée</span>
-        <select id="e-note"></select>
-      </label>
+        <input id="e-note" type="text" autocomplete="off" autocapitalize="sentences" placeholder="Chercher une page, ou en créer une…" aria-label="Note liée">
+        <div id="e-note-suggest" class="chips suggest" hidden></div>
+      </div>
       <div class="sheet-actions">
         <button type="button" id="e-delete" class="danger">Supprimer</button>
         <span class="spacer"></span>

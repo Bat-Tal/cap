@@ -155,3 +155,6 @@ alter table public.notes add column if not exists favorite boolean not null defa
 
 -- Statut d'une tâche : vide = à faire, 'doing' = en cours.
 alter table public.tasks add column if not exists status text check (status in ('doing'));
+
+-- Corbeille : une page supprimée garde sa ligne, avec la date de suppression.
+alter table public.notes add column if not exists archived_at timestamptz;

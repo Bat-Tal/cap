@@ -96,7 +96,26 @@ export const local = {
 
   // ----- Notes -----
   async listNotes() {
-    return load(NOTES);
+    return load(NOTES).filter((n) => !n.archived_at);
+  },
+
+  // Corbeille : la page n'est plus affichée mais reste enregistrée, avec ses tâches liées.
+  async listArchived() {
+    return load(NOTES).filter((n) => n.archived_at);
+  },
+
+  async archiveNote(id) {
+    const notes = load(NOTES);
+    const note = notes.find((n) => n.id === id);
+    if (note) note.archived_at = now();
+    save(NOTES, notes);
+  },
+
+  async restoreNote(id) {
+    const notes = load(NOTES);
+    const note = notes.find((n) => n.id === id);
+    if (note) note.archived_at = null;
+    save(NOTES, notes);
   },
 
   async addNote({ title = '', body = '', parent_id = null } = {}) {

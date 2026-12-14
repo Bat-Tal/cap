@@ -8,6 +8,7 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 let tasks = [];
 let notes = [];
+let archived = []; // pages mises à la corbeille
 let errorHandler = () => {};
 let changeHandler = () => {};
 let queue = Promise.resolve();
@@ -107,7 +108,8 @@ export const remote = {
     if (t.error) throw t.error;
     if (n.error) throw n.error;
     tasks = t.data;
-    notes = n.data;
+    notes = n.data.filter((x) => !x.archived_at);
+    archived = n.data.filter((x) => x.archived_at);
     listen();
   },
 
@@ -163,9 +165,33 @@ export const remote = {
     return note;
   },
 
+  // Corbeille : la page n'est plus affichée mais reste dans la base, avec ses tâches liées.
+  async listArchived() {
+    return archived;
+  },
+
+  async archiveNote(id) {
+    const note = notes.find((n) => n.id === id);
+    if (!note) return;
+    note.archived_at = now();
+    notes = notes.filter((n) => n.id !== id);
+    archived = [...archived, note];
+    send(() => sb.from('notes').update({ archived_at: note.archived_at }).eq('id', id));
+  },
+
+  async restoreNote(id) {
+    const note = archived.find((n) => n.id === id);
+    if (!note) return;
+    note.archived_at = null;
+    archived = archived.filter((n) => n.id !== id);
+    notes = [...notes, note];
+    send(() => sb.from('notes').update({ archived_at: null }).eq('id', id));
+  },
+
   // Supprimer une note ne supprime pas ses tâches : la base les détache (note_id remis à vide).
   async removeNote(id) {
     notes = notes.filter((n) => n.id !== id);
+    archived = archived.filter((n) => n.id !== id);
     for (const t of tasks) if (t.note_id === id) t.note_id = null;
     send(() => sb.from('notes').delete().eq('id', id));
   },
