@@ -589,3 +589,10 @@ main[hidden] { display: none; }
 /* Un élément masqué le reste, même si son style lui donne un affichage (les options d'ajout
    de tâche restaient visibles en bas après un clic sur un filtre). */
 [hidden] { display: none !important; }
+
+/* Icône de page : sur les propositions de pages et dans le champ « Note liée » quand la page existe. */
+.chip .wl-icon { margin-right: 0; }
+.note-field { position: relative; }
+.note-ico { position: absolute; left: 14px; top: 0; height: 48px; display: none; align-items: center; color: var(--accent); pointer-events: none; }
+.note-field input.is-page { padding-left: 37px; }
+.note-field input.is-page ~ .note-ico { display: flex; }

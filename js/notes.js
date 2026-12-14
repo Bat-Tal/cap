@@ -758,7 +758,7 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
           typed();
           hideSuggest();
         },
-      }, x.title)));
+      }, h('span', { class: 'wl-icon', html: NOTE_SVG }), x.title)));
     sug.hidden = false;
   }
 
