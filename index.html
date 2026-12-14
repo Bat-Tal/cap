@@ -127,25 +127,30 @@
       <nav id="note-crumbs" class="crumbs" aria-label="Emplacement"></nav>
       <textarea id="note-title" class="note-title" rows="1" placeholder="Titre" aria-label="Titre de la note"></textarea>
       <div id="note-view" class="note-view" hidden></div>
-      <textarea id="note-body" class="note-body" rows="3" placeholder="Écris ici… Tape [[ pour créer un lien vers une autre note." aria-label="Contenu de la note"></textarea>
+      <textarea id="note-body" class="note-body" rows="3" placeholder="Écris ici… [[ pour un lien vers une page, [ ] en début de ligne pour une tâche." aria-label="Contenu de la note"></textarea>
       <div id="note-suggest" class="chips suggest" hidden></div>
 
       <div class="group-title" id="note-children-title">Sous-pages</div>
       <div id="note-children"></div>
       <button id="note-add-child" class="add-line" type="button">+ Nouvelle sous-page</button>
 
-      <div class="group-title note-tasks-head">
-        <span>Tâches de cette note</span>
+      <div class="group-title note-tasks-head" id="note-tasks-head">
+        <span id="note-tasks-title">Tâches</span>
         <span id="note-progress"></span>
       </div>
       <div id="note-tasks"></div>
       <form id="note-add" class="note-add" autocomplete="off">
-        <input id="note-add-input" type="text" placeholder="+ Ajouter une tâche à cette note" enterkeyhint="done" aria-label="Nouvelle tâche liée à cette note">
+        <input id="note-add-input" type="text" placeholder="+ Ajouter une tâche" enterkeyhint="done" aria-label="Nouvelle tâche liée à cette note">
       </form>
 
       <div id="note-backlinks-wrap" hidden>
         <div class="group-title">Mentionnée dans</div>
         <div id="note-backlinks"></div>
+      </div>
+
+      <div id="note-suggested-wrap" hidden>
+        <div class="group-title">Liens suggérés</div>
+        <div id="note-suggested"></div>
       </div>
 
       <label class="field place">
@@ -155,6 +160,7 @@
     </main>
   </section>
 
+  <div id="sel-menu" class="sel-menu" hidden></div>
   <div id="toast" class="toast" role="status" hidden></div>
 
   <nav class="tabbar" id="tabbar" aria-label="Modules" hidden>

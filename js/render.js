@@ -10,6 +10,16 @@ export function linkedTitles(text) {
   return [...(text ?? '').matchAll(LINK_RE)].map((m) => m[1].trim().toLowerCase());
 }
 
+// Une ligne « [ ] Titre » est une tâche placée dans le texte. Son état vient de la to-do, pas du texte.
+export const TASK_RE = /^\s*(?:[-*•]\s+)?\[[ xX]?\]\s+(.+?)\s*$/;
+
+export function taskTitles(text) {
+  return (text ?? '').split('\n').map((l) => l.match(TASK_RE)?.[1]).filter(Boolean);
+}
+
+// Le même texte où chaque [[lien]] est remplacé par des espaces : pour chercher hors des liens.
+export const maskLinks = (text) => (text ?? '').replace(LINK_RE, (m) => ' '.repeat(m.length));
+
 const INLINE_RE = /(\[\[[^\[\]\n]+\]\])|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(https?:\/\/[^\s<>]+)/g;
 
 function inline(text, ctx) {
@@ -47,7 +57,12 @@ export function renderBody(text, ctx) {
   const blocks = [];
   let para = [];
   let list = null;
+  let todos = null;
 
+  const flushTodos = () => {
+    if (todos) blocks.push(todos);
+    todos = null;
+  };
   const flushPara = () => {
     if (!para.length) return;
     const kids = [];
@@ -66,6 +81,14 @@ export function renderBody(text, ctx) {
   for (const line of text.split('\n')) {
     const heading = line.match(/^(#{1,3})\s+(.+)/);
     const bullet = line.match(/^\s*[-*•]\s+(.+)/);
+    const todo = ctx.task && line.match(TASK_RE);
+    if (todo) {
+      flushPara(); flushList();
+      todos ??= h('div', { class: 'inline-tasks' });
+      todos.append(ctx.task(todo[1]));
+      continue;
+    }
+    flushTodos();
     if (heading) {
       flushPara(); flushList();
       blocks.push(h('h' + (heading[1].length + 1), {}, inline(heading[2], ctx)));
@@ -80,6 +103,6 @@ export function renderBody(text, ctx) {
       para.push(line);
     }
   }
-  flushPara(); flushList();
+  flushPara(); flushList(); flushTodos();
   return blocks;
 }

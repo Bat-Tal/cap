@@ -1,6 +1,7 @@
 import { store, auth, push, isLocal, DOMAINS } from './store.js';
 import { today, addDays, label, longLabel, shift, timeOf, at } from './dates.js';
 import { initSettings } from './settings.js';
+import { TASK_RE } from './render.js';
 import { confetti, party, streak, doneDay, winLine } from './fun.js';
 import { $, h, CHECK_SVG, NOTE_SVG } from './ui.js';
 import { initNotes } from './notes.js';
@@ -23,30 +24,32 @@ const noteOf = (task) => (task.note_id ? state.notes.find((n) => n.id === task.n
 // ---------- Une ligne de tâche (utilisée dans la to-do et dans les notes) ----------
 
 // stay : la ligne reste en place une fois cochée (dans une note), au lieu de partir vers « Terminé ».
-function taskRow(task, { showDate = true, showNote = true, stay = false } = {}) {
+// inline : version dépouillée, posée dans le texte d'une note (le rond suffit à dire que c'est une tâche).
+function taskRow(task, { showDate = true, showNote = true, stay = false, inline = false } = {}) {
   const late = !task.done && task.due && task.due < today();
   const note = showNote ? noteOf(task) : null;
-  return h('div', { class: 'task' + (task.done ? ' done' : '') },
+  const meta = [
+    !inline && h('span', { class: 'dot ' + task.domain }),
+    !inline && domainLabel(task.domain),
+    !inline && showDate && task.due && h('span', { class: 'sep' }),
+    showDate && task.due && h('span', { class: late ? 'late' : '' }, label(task.due)),
+    !task.done && task.remind_at && h('span', { class: 'bell' }, '🔔 ' + timeOf(task.remind_at)),
+    !task.done && task.repeat && h('span', { class: 'bell', title: 'Se répète' }, '↻'),
+  ].filter(Boolean);
+  return h('div', { class: 'task' + (task.done ? ' done' : '') + (inline ? ' inline' : '') },
     h('button', {
       class: 'check',
       'aria-label': task.done ? 'Marquer comme à faire' : 'Marquer comme fait',
-      onclick: (e) => toggle(task, e.currentTarget, stay),
+      onclick: (e) => { e.stopPropagation(); toggle(task, e.currentTarget, stay); },
     }, h('i', { html: CHECK_SVG })),
     h('div', {
       class: 'body', role: 'button', tabindex: '0',
-      onclick: () => openSheet(task),
+      onclick: (e) => { e.stopPropagation(); openSheet(task); },
       onkeydown: (e) => { if (e.key === 'Enter') openSheet(task); },
     },
       h('span', { class: 'title' }, task.title),
-      task.notes && h('span', { class: 'detail' }, task.notes),
-      h('span', { class: 'meta' },
-        h('span', { class: 'dot ' + task.domain }),
-        domainLabel(task.domain),
-        showDate && task.due && h('span', { class: 'sep' }),
-        showDate && task.due && h('span', { class: late ? 'late' : '' }, label(task.due)),
-        !task.done && task.remind_at && h('span', { class: 'bell' }, '🔔 ' + timeOf(task.remind_at)),
-        !task.done && task.repeat && h('span', { class: 'bell', title: 'Se répète' }, '↻'),
-      ),
+      !inline && task.notes && h('span', { class: 'detail' }, task.notes),
+      meta.length > 0 && h('span', { class: 'meta' }, meta),
       note && h('button', {
         class: 'note-link', type: 'button',
         onclick: (e) => { e.stopPropagation(); notes.open(note.id); },
@@ -192,11 +195,38 @@ const leftToday = () => state.tasks.filter((x) => !x.done && x.due && x.due <= t
 
 // ---------- Navigation et rafraîchissement ----------
 
+// L'historique du navigateur suit les écrans : le geste « retour » (swipe depuis le bord sur iPhone,
+// bouton Précédent ailleurs) ramène à l'écran ou à la note d'avant.
+let restoring = false;
+
+function remember(screen) {
+  if (restoring) return;
+  const next = { screen, note: screen === 'note' ? notes.current() : null };
+  const now = history.state;
+  if (now && now.screen === next.screen && now.note === next.note) return;
+  history[now ? 'pushState' : 'replaceState'](next, '');
+}
+
+window.addEventListener('popstate', async (e) => {
+  const s = e.state;
+  if (!s || state.screen === 'login') return;
+  restoring = true;
+  try {
+    if ($('sheet').open) $('sheet').close();
+    await notes.leave();
+    if (s.screen !== 'note') show(s.screen);
+    else if (!notes.open(s.note)) show('notes');
+  } finally {
+    restoring = false;
+  }
+});
+
 function show(screen) {
   state.screen = screen;
   for (const s of ['login', 'tasks', 'notes', 'note', 'settings']) $('screen-' + s).hidden = s !== screen;
   $('tabbar').hidden = screen === 'login';
   if (screen === 'login') return;
+  remember(screen);
   for (const b of $('tabbar').children) {
     b.classList.toggle('on', b.dataset.screen === (screen === 'note' ? 'notes' : screen));
   }
@@ -358,6 +388,17 @@ function setupSheet() {
     const repeat = $('e-repeat').value || null;
     if ((before?.repeat ?? null) !== repeat) patch.repeat = repeat;
     await store.update(state.editing, patch);
+    // Tâche renommée : la ligne « [ ] … » qui la place dans le texte de sa note suit.
+    const home = before?.note_id && state.notes.find((n) => n.id === before.note_id);
+    if (home && before.title !== title) {
+      const body = home.body.split('\n').map((line) => {
+        const m = line.match(TASK_RE);
+        return m && m[1].toLowerCase() === before.title.trim().toLowerCase()
+          ? line.slice(0, line.lastIndexOf(m[1])) + title
+          : line;
+      }).join('\n');
+      if (body !== home.body) await store.updateNote(home.id, { body });
+    }
     sheet.close();
     await refresh();
   });
@@ -365,7 +406,7 @@ function setupSheet() {
 
 // ---------- Démarrage ----------
 
-const notes = initNotes({ state, store, taskRow, refresh, show });
+const notes = initNotes({ state, store, taskRow, refresh, show, toast });
 const settings = initSettings({ push, isLocal, toast });
 
 $('segments').addEventListener('click', (e) => {

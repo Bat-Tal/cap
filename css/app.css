@@ -413,3 +413,26 @@ button:disabled { opacity: .5; }
 .set-card .ghost { min-height: 44px; }
 .hint { margin: 8px 4px 0; }
 #set-digest-wrap[hidden] { display: none; }
+
+/* ---------- Tâches dans le texte, menu sur sélection, liens suggérés ---------- */
+.inline-tasks { margin: 0 0 12px; }
+.task.inline { border: 0; }
+.task.inline .check { width: 40px; min-height: 40px; justify-content: flex-start; }
+.task.inline .check i { width: 24px; height: 24px; }
+.task.inline .body { padding: 6px 0; cursor: pointer; }
+.note-tasks-head[hidden], #note-suggested-wrap[hidden] { display: none; }
+.sel-menu {
+  position: fixed; left: 12px; right: 12px; bottom: calc(76px + env(safe-area-inset-bottom));
+  z-index: 30; display: flex; justify-content: center; pointer-events: none;
+}
+.sel-menu[hidden] { display: none; }
+.sel-menu button {
+  pointer-events: auto; display: flex; align-items: center; gap: 8px; max-width: 100%;
+  min-height: 48px; padding: 0 18px; border-radius: 24px; font-weight: 600;
+  background: var(--text); color: var(--bg); box-shadow: 0 6px 24px rgba(0, 0, 0, .25);
+}
+.sel-menu .tree-icon { color: inherit; }
+.sel-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-row.idea { cursor: default; gap: 10px; }
+.page-row.idea .tree-name { white-space: normal; padding: 10px 0; }
+.page-row.idea .chip { margin-left: auto; flex: none; }

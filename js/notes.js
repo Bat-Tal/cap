@@ -4,11 +4,11 @@
 // Les tâches affichées dans une note sont les mêmes objets que dans la to-do : un seul état, partout.
 
 import { $, h, NOTE_SVG, LINK_SVG } from './ui.js';
-import { renderBody, linkedTitles, LINK_RE } from './render.js';
+import { renderBody, linkedTitles, LINK_RE, taskTitles, maskLinks } from './render.js';
 
 const OPEN_KEY = 'cap.notes.open';
 
-export function initNotes({ state, store, taskRow, refresh, show }) {
+export function initNotes({ state, store, taskRow, refresh, show, toast }) {
   let current = null; // id de la note ouverte
   let openedTitle = ''; // son titre à l'ouverture, pour répercuter un renommage dans les liens
   let timer = null;
@@ -52,11 +52,73 @@ export function initNotes({ state, store, taskRow, refresh, show }) {
     return state.notes.find((n) => n.title.trim().toLowerCase() === t) ?? null;
   };
 
-  // Notes dont le texte cite [[cette note]].
+  // Notes dont le texte cite [[cette note]]. La page parente et les sous-pages n'y figurent pas :
+  // elles sont déjà visibles dans le fil d'Ariane et dans la page elle-même.
   function backlinks(note) {
     const t = note.title.trim().toLowerCase();
     if (!t) return [];
-    return state.notes.filter((n) => n.id !== note.id && linkedTitles(n.body).includes(t)).sort(byTitle);
+    return state.notes.filter((n) =>
+      n.id !== note.id && n.id !== parentOf(note) && parentOf(n) !== note.id && linkedTitles(n.body).includes(t),
+    ).sort(byTitle);
+  }
+
+  // Position d'un titre écrit en clair dans un texte (hors des liens déjà faits), ou -1.
+  function findPlain(body, title) {
+    const safe = title.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (safe.length < 4) return -1;
+    const m = new RegExp(`(?<![\\p{L}\\p{N}])${safe}(?![\\p{L}\\p{N}])`, 'iu').exec(maskLinks(body));
+    return m ? m.index : -1;
+  }
+
+  // Écrit le lien vers `target` à la place du texte situé en [start, end[.
+  const linked = (body, start, end, target) => {
+    const shown = body.slice(start, end);
+    return body.slice(0, start) + (shown === target ? `[[${target}]]` : `[[${target}|${shown}]]`) + body.slice(end);
+  };
+
+  // Liens possibles mais pas encore faits : un titre de page écrit en clair, ici ou ailleurs.
+  function suggestions(note) {
+    const out = [];
+    const mine = new Set(linkedTitles(note.body));
+    const up = new Set(ancestors(note).map((a) => a.id));
+    const title = note.title.trim();
+    for (const other of [...state.notes].sort(byTitle)) {
+      if (other.id === note.id || !other.title.trim()) continue;
+      const t = other.title.trim();
+      if (!up.has(other.id) && !mine.has(t.toLowerCase())) {
+        const at = findPlain(note.body, t);
+        if (at >= 0) out.push({ from: note, to: other, at, len: t.length, here: true });
+      }
+      if (title && !linkedTitles(other.body).includes(title.toLowerCase())) {
+        const at = findPlain(other.body, title);
+        if (at >= 0) out.push({ from: other, to: note, at, len: title.length, here: false });
+      }
+    }
+    return out.slice(0, 6);
+  }
+
+  // Domaine d'une tâche créée dans une note : celui du dossier de premier niveau.
+  function domainOf(note) {
+    const root = (ancestors(note)[0] ?? note).title.toLowerCase();
+    if (root.startsWith('chômage') || root.startsWith('chomage')) return 'chomage';
+    if (root.startsWith('micro')) return 'micro';
+    if (root.startsWith('candidat')) return 'candidatures';
+    return 'perso';
+  }
+
+  // Crée dans la to-do les tâches écrites « [ ] Titre » dans le texte et qui n'existent pas encore.
+  async function syncTasks() {
+    const note = get(current);
+    if (!note) return false;
+    const have = new Set(tasksOf(note.id).map((t) => t.title.trim().toLowerCase()));
+    let made = false;
+    for (const title of taskTitles(note.body)) {
+      if (have.has(title.toLowerCase())) continue;
+      have.add(title.toLowerCase());
+      await store.add({ title, note_id: note.id, domain: domainOf(note), due: null });
+      made = true;
+    }
+    return made;
   }
 
   const saveExpanded = () => localStorage.setItem(OPEN_KEY, JSON.stringify([...expanded]));
@@ -113,7 +175,7 @@ export function initNotes({ state, store, taskRow, refresh, show }) {
 
   function open(id) {
     const note = get(id);
-    if (!note) return;
+    if (!note) return false;
     current = id;
     openedTitle = note.title;
     dirty = false;
@@ -125,6 +187,7 @@ export function initNotes({ state, store, taskRow, refresh, show }) {
     show('note'); // redessine la page via renderTasks()
     $('note-main').scrollTop = 0;
     if (!note.title && !note.body) $('note-title').focus();
+    return true;
   }
 
   // Texte : affichage mis en forme, ou zone de saisie quand on écrit (ou que la note est vide).
@@ -137,6 +200,12 @@ export function initNotes({ state, store, taskRow, refresh, show }) {
         resolve: byName,
         onLink: followLink,
         isChild: (target) => parentOf(target) === note.id,
+        task: (title) => {
+          const t = tasksOf(note.id).find((x) => x.title.trim().toLowerCase() === title.toLowerCase());
+          return t
+            ? taskRow(t, { showNote: false, stay: true, inline: true })
+            : h('div', { class: 'task inline' }, h('span', { class: 'check' }, h('i')), h('div', { class: 'body' }, h('span', { class: 'title' }, title)));
+        },
       }));
     }
     renderChildren(note, showEditor);
@@ -191,14 +260,33 @@ export function initNotes({ state, store, taskRow, refresh, show }) {
     if (!dirty && document.activeElement !== $('note-title')) $('note-title').value = note.title;
     renderText(note);
 
-    // Tâches liées
+    // Tâches liées : celles placées dans le texte n'y sont pas répétées
+    // (sauf pendant l'écriture, où le texte mis en forme est masqué).
     const tasks = tasksOf(note.id).sort((a, b) =>
       Number(a.done) - Number(b.done) || a.created_at.localeCompare(b.created_at));
+    const inText = new Set($('note-view').hidden ? [] : taskTitles(note.body).map((t) => t.toLowerCase()));
+    const rest = tasks.filter((t) => !inText.has(t.title.trim().toLowerCase()));
     const done = tasks.filter((t) => t.done).length;
+    $('note-tasks-title').textContent = rest.length < tasks.length ? 'Autres tâches' : 'Tâches';
+    $('note-tasks-head').hidden = !rest.length;
     $('note-progress').textContent = tasks.length ? `${done}/${tasks.length}` : '';
     $('note-progress').className = tasks.length && done === tasks.length ? 'all-done' : '';
     $('note-tasks').replaceChildren(
-      tasks.length ? h('div', { class: 'card' }, tasks.map((t) => taskRow(t, { showNote: false, stay: true }))) : '',
+      rest.length ? h('div', { class: 'card' }, rest.map((t) => taskRow(t, { showNote: false, stay: true }))) : '',
+    );
+
+    // Liens suggérés
+    const ideas = suggestions(note);
+    $('note-suggested-wrap').hidden = !ideas.length;
+    $('note-suggested').replaceChildren(
+      h('div', { class: 'card' }, ideas.map((s) =>
+        h('div', { class: 'page-row idea' },
+          h('span', { class: 'tree-icon link', html: LINK_SVG }),
+          h('span', { class: 'tree-name' }, s.here
+            ? `« ${name(s.to)} » est cité dans cette page`
+            : `« ${name(s.from)} » cite cette page`),
+          h('button', { type: 'button', class: 'chip', onclick: () => applyIdea(s) }, 'Relier'),
+        ))),
     );
 
     // Rétroliens
@@ -227,6 +315,93 @@ export function initNotes({ state, store, taskRow, refresh, show }) {
     $('note-parent').replaceChildren(...options);
   }
 
+  // Transforme en lien un titre écrit en clair (suggestion acceptée).
+  async function applyIdea(s) {
+    await save();
+    const from = get(s.from.id);
+    const to = get(s.to.id);
+    if (!from || !to) return;
+    const at = findPlain(from.body, to.title);
+    if (at < 0) return refresh();
+    const body = linked(from.body, at, at + to.title.trim().length, to.title.trim());
+    await store.updateNote(from.id, { body });
+    if (from.id === current) $('note-body').value = body;
+    await refresh();
+    toast('Lien créé 🔗');
+  }
+
+  // ----- Menu sur sélection : créer une page ou relier à une page existante -----
+
+  let picked = null;
+
+  function readSelection() {
+    if (state.screen !== 'note' || !current) return null;
+    const el = $('note-body');
+    let s = null;
+    if (document.activeElement === el && !el.hidden) {
+      if (el.selectionStart === el.selectionEnd) return null;
+      const raw = el.value.slice(el.selectionStart, el.selectionEnd);
+      const start = el.selectionStart + (raw.length - raw.trimStart().length);
+      s = { mode: 'edit', text: raw.trim(), start, end: start + raw.trim().length };
+    } else {
+      const g = window.getSelection();
+      if (!g || g.isCollapsed || !g.rangeCount) return null;
+      const range = g.getRangeAt(0);
+      if (!$('note-view').contains(range.commonAncestorContainer)) return null;
+      const pre = document.createRange();
+      pre.selectNodeContents($('note-view'));
+      pre.setEnd(range.startContainer, range.startOffset);
+      s = { mode: 'view', text: g.toString().trim(), before: pre.toString() };
+    }
+    if (!s.text || s.text.length > 80 || /[\[\]\n|]/.test(s.text)) return null;
+    if (byName(s.text)?.id === current) return null;
+    return s;
+  }
+
+  function renderSelection() {
+    picked = readSelection();
+    const menu = $('sel-menu');
+    menu.hidden = !picked;
+    if (!picked) return;
+    const target = byName(picked.text);
+    menu.replaceChildren(
+      h('button', { type: 'button', onclick: applySelection },
+        h('span', { class: 'tree-icon ' + (target ? 'link' : 'page'), html: target ? LINK_SVG : NOTE_SVG }),
+        h('span', { class: 'sel-text' }, target ? `Relier à « ${name(target)} »` : `Créer la page « ${picked.text} »`),
+      ),
+    );
+  }
+
+  async function applySelection() {
+    const s = picked;
+    if (!s) return;
+    await save();
+    const note = get(current);
+    if (!note) return;
+    let start = s.start;
+    if (s.mode === 'view') {
+      // On retrouve dans le texte brut la même occurrence que celle sélectionnée à l'écran.
+      const count = s.before.split(s.text).length - 1;
+      start = -1;
+      for (let i = 0; i <= count; i++) start = note.body.indexOf(s.text, start + 1);
+      if (start < 0 && count === 0) start = note.body.indexOf(s.text);
+    }
+    const end = start + s.text.length;
+    if (start < 0 || maskLinks(note.body).slice(start, end) !== s.text) {
+      return toast("Impossible ici : ce texte est déjà dans un lien, ou à cheval sur une mise en forme.");
+    }
+    const target = byName(s.text);
+    if (!target) await store.addNote({ title: s.text, parent_id: note.id });
+    const body = linked(note.body, start, end, target ? target.title.trim() : s.text);
+    await store.updateNote(note.id, { body });
+    $('note-body').value = body;
+    window.getSelection()?.removeAllRanges();
+    $('sel-menu').hidden = true;
+    picked = null;
+    await refresh();
+    toast(target ? 'Lien créé 🔗' : 'Page créée ✨');
+  }
+
   // ----- Enregistrement -----
 
   async function save() {
@@ -252,6 +427,7 @@ export function initNotes({ state, store, taskRow, refresh, show }) {
   async function close() {
     if (!current) return;
     await save();
+    await syncTasks();
     const note = get(current);
     if (note) {
       const before = openedTitle.trim();
@@ -348,16 +524,28 @@ export function initNotes({ state, store, taskRow, refresh, show }) {
 
   $('note-body').addEventListener('input', () => { grow(); touched(); suggest(); });
   $('note-body').addEventListener('blur', async () => {
+    const id = current;
     await save();
     editing = false;
     hideSuggest();
-    const note = get(current);
-    if (note) renderText(note);
+    if (current !== id) return;
+    // Les lignes « [ ] … » fraîchement écrites deviennent de vraies tâches.
+    if (await syncTasks()) return refresh();
+    if (get(current)) renderTasks();
   });
   // Un tap sur une suggestion ne doit pas faire perdre le focus de la zone de saisie.
   $('note-suggest').addEventListener('pointerdown', (e) => e.preventDefault());
 
-  $('note-view').addEventListener('click', startEditing);
+  // Un tap dans le texte passe en écriture, sauf si on vient d'y sélectionner quelque chose.
+  $('note-view').addEventListener('click', () => {
+    if (!window.getSelection()?.isCollapsed) return;
+    startEditing();
+  });
+
+  document.addEventListener('selectionchange', renderSelection);
+  $('note-body').addEventListener('select', renderSelection);
+  // Un tap sur le menu ne doit ni effacer la sélection ni faire perdre le focus.
+  $('sel-menu').addEventListener('pointerdown', (e) => e.preventDefault());
 
   $('note-back').addEventListener('click', () => {
     const note = get(current);
@@ -410,5 +598,5 @@ export function initNotes({ state, store, taskRow, refresh, show }) {
   // Si on ferme ou met l'app en arrière-plan, on n'attend pas la fin du délai pour enregistrer.
   document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
 
-  return { renderList, renderTasks, open, leave };
+  return { renderList, renderTasks, open, leave, current: () => current };
 }

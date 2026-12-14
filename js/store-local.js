@@ -3,8 +3,8 @@
 
 import { today, addDays } from './dates.js';
 
-const TASKS = 'cap.tasks.v3';
-const NOTES = 'cap.notes.v2';
+const TASKS = 'cap.tasks.v4';
+const NOTES = 'cap.notes.v3';
 
 const now = () => new Date().toISOString();
 
@@ -16,7 +16,7 @@ function seed() {
   const folder = mkNote('Exemple · Chômage', "Dossier d'exemple. Il contient des sous-pages, comme dans Notion.");
   const note = mkNote(
     'Exemple · Inscription France Travail',
-    "# Exemple de note\n\nLes tâches ci-dessous sont les mêmes que dans la to-do : coche-les ici ou là-bas, **l'état suit partout**.\n\n- Voir aussi [[Exemple · Documents à réunir]]\n- Un lien vers une note qui n'existe pas encore : [[Exemple · Simulation ARE]]",
+    "# Exemple de note\n\nLes tâches ci-dessous sont les mêmes que dans la to-do : coche-les ici ou là-bas, **l'état suit partout**.\n\n[ ] [Test] S'inscrire sur francetravail.fr\n\nPense à l'attestation employeur. Voir la page Exemple · Candidatures pour la suite.\n\n- Voir aussi [[Exemple · Documents à réunir]]\n- Un lien vers une note qui n'existe pas encore : [[Exemple · Simulation ARE]]",
     folder.id,
   );
   const docs = mkNote('Exemple · Documents à réunir', 'Attestation employeur, bulletins de salaire, RIB.', folder.id);
