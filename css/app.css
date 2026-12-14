@@ -583,3 +583,7 @@ main[hidden] { display: none; }
   background: color-mix(in srgb, var(--accent) 12%, transparent); border-color: transparent;
 }
 .field input.is-ghost { color: var(--muted); font-weight: 500; text-decoration: underline dashed; text-underline-offset: 3px; border-style: dashed; }
+
+/* Un élément masqué le reste, même si son style lui donne un affichage (les options d'ajout
+   de tâche restaient visibles en bas après un clic sur un filtre). */
+[hidden] { display: none !important; }
