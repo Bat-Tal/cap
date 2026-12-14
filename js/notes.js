@@ -745,7 +745,7 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
     if (!found.length) return hideSuggest();
     sug.replaceChildren(...found.map((x) =>
       h('button', {
-        type: 'button', class: 'chip',
+        type: 'button', class: 'chip page',
         onclick: (e) => {
           e.stopPropagation(); // sinon le tap remonte jusqu'au texte et ouvre une ligne
           // Le lien remplace tout ce qui se trouve entre [[ et ]].

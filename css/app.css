@@ -549,7 +549,9 @@ body.subs-compact .subs { display: none; }
   border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: inherit;
   padding: 0 14px; outline: none; height: 48px; width: 100%;
 }
-.chip.create { border-style: dashed; color: var(--accent); }
+/* Propositions de pages : mêmes codes que dans une note (bleu = page qui existe, gris pointillé = à créer). */
+.chip.page { color: var(--accent); font-weight: 600; border-color: transparent; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.chip.create { border-style: dashed; border-color: var(--muted); color: var(--muted); }
 .trash { margin-top: 22px; }
 .trash-row { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--line); }
 .trash-row:first-child { border-top: 0; }

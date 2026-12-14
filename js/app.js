@@ -553,7 +553,7 @@ function suggestNote() {
   state.editNoteCreate = false;
   const pick = (label, cls, fn) => h('button', { type: 'button', class: 'chip' + cls, onclick: () => { fn(); box.hidden = true; paintNote(); } }, label);
   const chips = noteMatches(text.toLowerCase()).map((n) =>
-    pick(n.title, '', () => { input.value = n.title; state.editNote = n.id; }));
+    pick(n.title, ' page', () => { input.value = n.title; state.editNote = n.id; }));
   if (text && !noteNamed(text)) chips.push(pick(`+ Créer « ${text} »`, ' create', () => { state.editNoteCreate = true; }));
   box.replaceChildren(...chips);
   box.hidden = !chips.length;
