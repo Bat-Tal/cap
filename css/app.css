@@ -526,3 +526,14 @@ button:disabled { opacity: .5; }
 .subs-toggle::after { content: "▾"; font-size: 11px; transition: transform .15s; }
 body.subs-compact .subs-toggle::after { transform: rotate(-90deg); }
 body.subs-compact .subs { display: none; }
+
+/* iPhone : les champs heure et date ont une largeur minimale propre à Safari, qui les faisait
+   déborder de leur colonne et chevaucher le champ voisin. */
+.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.two .field, .date-row input { min-width: 0; }
+.field input[type="time"], .field input[type="date"] {
+  -webkit-appearance: none; appearance: none; display: block;
+  min-width: 0; max-width: 100%; box-sizing: border-box; color: inherit; font: inherit; text-align: left;
+}
+.field input[type="time"] { line-height: 46px; }
+.field input::-webkit-date-and-time-value { text-align: left; }
