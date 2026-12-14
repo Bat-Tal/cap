@@ -534,18 +534,30 @@ const noteMatches = (q) => state.notes
   .slice(0, 6);
 const noteNamed = (text) => state.notes.find((n) => n.title.trim().toLowerCase() === text.trim().toLowerCase());
 
+// Le champ prend la couleur des pages quand il désigne une page existante,
+// et le gris pointillé des pages pas encore créées quand il va en créer une.
+function paintNote() {
+  const input = $('e-note');
+  const text = input.value.trim();
+  const page = !!text && (!!state.editNote || !!noteNamed(text));
+  const ghost = !!text && !page && (state.editNoteCreate || !noteMatches(text.toLowerCase()).length);
+  input.classList.toggle('is-page', page);
+  input.classList.toggle('is-ghost', ghost);
+}
+
 function suggestNote() {
   const input = $('e-note');
   const box = $('e-note-suggest');
   const text = input.value.trim();
   state.editNote = null;
   state.editNoteCreate = false;
-  const pick = (label, cls, fn) => h('button', { type: 'button', class: 'chip' + cls, onclick: () => { fn(); box.hidden = true; } }, label);
+  const pick = (label, cls, fn) => h('button', { type: 'button', class: 'chip' + cls, onclick: () => { fn(); box.hidden = true; paintNote(); } }, label);
   const chips = noteMatches(text.toLowerCase()).map((n) =>
     pick(n.title, '', () => { input.value = n.title; state.editNote = n.id; }));
   if (text && !noteNamed(text)) chips.push(pick(`+ Créer « ${text} »`, ' create', () => { state.editNoteCreate = true; }));
   box.replaceChildren(...chips);
   box.hidden = !chips.length;
+  paintNote();
 }
 
 // La page choisie à l'enregistrement : celle qu'on a touchée, sinon celle du même nom,
@@ -577,6 +589,8 @@ function openSheet(task) {
   state.editNote = linkedNote?.id ?? null;
   $('e-note').value = linkedNote ? linkedNote.title || 'Sans titre' : '';
   $('e-note-suggest').hidden = true;
+  state.editNoteCreate = false;
+  paintNote();
   renderSheetDomains();
   $('sheet').showModal();
   $('e-title').blur();
