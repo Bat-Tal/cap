@@ -149,3 +149,6 @@ create policy "réglages: propriétaire uniquement" on public.user_settings
 grant select, insert, update, delete on public.push_subscriptions, public.user_settings to authenticated;
 grant select, insert, update, delete
   on public.tasks, public.notes, public.push_subscriptions, public.user_settings to service_role;
+
+-- Notes favorites, synchronisées entre appareils. À exécuter une fois dans Supabase.
+alter table public.notes add column if not exists favorite boolean not null default false;

@@ -8,7 +8,7 @@ import { renderBody, renderLine, highlight, linkedTitles, LINK_RE, taskTitles, m
 
 const OPEN_KEY = 'cap.notes.open';
 const RECENT_KEY = 'cap.notes.recent';
-const FAV_KEY = 'cap.notes.fav';
+const FAV_KEY = 'cap.notes.fav'; // ancien rangement des favorites, par appareil : repris une fois puis vidé
 const readIds = (key) => JSON.parse(localStorage.getItem(key) || '[]');
 
 export function initNotes({ state, store, taskRow, refresh, show, toast }) {
@@ -421,8 +421,8 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
     if (!note) return;
     const path = ancestors(note);
 
-    $('note-fav').textContent = readIds(FAV_KEY).includes(note.id) ? '★' : '☆';
-    $('note-fav').classList.toggle('on', readIds(FAV_KEY).includes(note.id));
+    $('note-fav').textContent = note.favorite ? '★' : '☆';
+    $('note-fav').classList.toggle('on', !!note.favorite);
 
     // Fil d'Ariane
     $('note-crumbs').replaceChildren(
@@ -730,10 +730,13 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
     edit(i);
   });
 
-  $('note-fav').addEventListener('click', () => {
+  $('note-fav').addEventListener('click', async () => {
     if (!current) return;
-    const ids = readIds(FAV_KEY);
-    localStorage.setItem(FAV_KEY, JSON.stringify(ids.includes(current) ? ids.filter((x) => x !== current) : [current, ...ids]));
+    const note = get(current);
+    if (!note) return;
+    // L'étoile est enregistrée avec la note : elle suit sur tous les appareils.
+    await store.updateNote(note.id, { favorite: !note.favorite });
+    note.favorite = !note.favorite;
     renderTasks();
   });
 
@@ -794,7 +797,13 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
 
   // Pour l'accueil : les notes favorites, puis les dernières ouvertes sur cet appareil.
   function home() {
-    const favs = readIds(FAV_KEY).map(get).filter(Boolean);
+    // Les étoiles posées avant la synchronisation étaient gardées sur l'appareil : on les envoie une fois.
+    const old = readIds(FAV_KEY);
+    if (old.length && state.notes.length) {
+      localStorage.removeItem(FAV_KEY);
+      for (const id of old) if (get(id) && !get(id).favorite) { get(id).favorite = true; store.updateNote(id, { favorite: true }); }
+    }
+    const favs = state.notes.filter((x) => x.favorite).sort(byTitle);
     const seen = new Set(favs.map((x) => x.id));
     const recents = readIds(RECENT_KEY).map(get).filter((x) => x && !seen.has(x.id)).slice(0, 6);
     return { favs, recents };
