@@ -51,6 +51,7 @@ export function shift(iso, repeat) {
   const d = fromISO(iso);
   if (repeat === 'daily') d.setDate(d.getDate() + 1);
   else if (repeat === 'weekly') d.setDate(d.getDate() + 7);
+  else if (repeat === 'biweekly') d.setDate(d.getDate() + 14);
   else {
     const day = d.getDate();
     d.setDate(1);

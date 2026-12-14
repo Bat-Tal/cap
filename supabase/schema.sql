@@ -158,3 +158,8 @@ alter table public.tasks add column if not exists status text check (status in (
 
 -- Corbeille : une page supprimée garde sa ligne, avec la date de suppression.
 alter table public.notes add column if not exists archived_at timestamptz;
+
+-- Répétition toutes les 2 semaines. À exécuter une fois dans Supabase.
+alter table public.tasks drop constraint if exists tasks_repeat_check;
+alter table public.tasks add constraint tasks_repeat_check
+  check (repeat in ('daily', 'weekly', 'biweekly', 'monthly', 'yearly'));
