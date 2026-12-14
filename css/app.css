@@ -510,8 +510,9 @@ button:disabled { opacity: .5; }
 
 /* Le rond de la tâche reste en haut, à hauteur du titre, même quand la tâche est longue. */
 .check { align-self: flex-start; }
-.check { min-height: 42px; }
-.task.inline .check { min-height: 34px; }
+/* Hauteur du rond = marge du haut + une ligne de titre + marge : son centre tombe au centre de la première ligne. */
+.check { min-height: 0; height: calc(1lh + 20px); }
+.task.inline .check { min-height: 0; height: calc(1lh + 12px); }
 .body { min-height: 56px; }
 .task.inline .body { min-height: 0; justify-content: flex-start; }
 .task .body { justify-content: flex-start; }
