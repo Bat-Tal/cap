@@ -71,8 +71,11 @@ function taskRow(task, { showDate = true, showNote = true, stay = false, inline 
   const meta = [
     !inline && h('span', { class: 'dot ' + task.domain }),
     !inline && domainLabel(task.domain),
-    !inline && showDate && task.due && h('span', { class: 'sep' }),
-    showDate && task.due && h('span', { class: late ? 'late' : '' }, label(task.due)),
+    !inline && (task.done ? doneDay(task) : showDate && task.due) && h('span', { class: 'sep' }),
+    // Tâche cochée : on montre le jour où elle a été faite, plus son échéance.
+    task.done
+      ? doneDay(task) && h('span', {}, 'Fait ' + label(doneDay(task)).toLowerCase())
+      : showDate && task.due && h('span', { class: late ? 'late' : '' }, label(task.due)),
     !task.done && task.remind_at && h('span', { class: 'bell' }, '🔔 ' + timeOf(task.remind_at)),
     !task.done && task.repeat && h('span', { class: 'bell', title: 'Se répète' }, '↻'),
     // Le compteur replie ou déplie les sous-tâches de toutes les tâches d'un coup (mode aperçu).
