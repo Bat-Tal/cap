@@ -3,7 +3,7 @@ import { today, addDays, label, longLabel, shift, timeOf, at } from './dates.js'
 import { initSettings } from './settings.js';
 import { TASK_RE } from './render.js';
 import { confetti, party, streak, doneDay, winLine } from './fun.js';
-import { $, h, CHECK_SVG, NOTE_SVG } from './ui.js';
+import { $, h, CHECK_SVG, HOURGLASS_SVG, NOTE_SVG } from './ui.js';
 import { initNotes } from './notes.js';
 
 const domainLabel = (id) => DOMAINS.find((d) => d.id === id)?.label ?? 'Perso';
@@ -29,6 +29,16 @@ document.body.classList.toggle('subs-compact', localStorage.getItem(COMPACT_KEY)
 function toggleCompact() {
   const on = document.body.classList.toggle('subs-compact');
   localStorage.setItem(COMPACT_KEY, on ? '1' : '0');
+}
+
+// Statut « en cours » : la tâche est commencée, pas finie.
+const isDoing = (task) => !task.done && task.status === 'doing';
+const doingLast = (a, b) => isDoing(a) - isDoing(b);
+
+async function setDoing(task, on) {
+  await store.update(task.id, { status: on ? 'doing' : null });
+  toast(on ? 'En cours ⏳' : 'Remise à faire');
+  await refresh();
 }
 
 const SUB_RE = /^\s*\[( |x|X)?\]\s+(.+)$/;
@@ -71,12 +81,23 @@ function taskRow(task, { showDate = true, showNote = true, stay = false, inline 
       onclick: (e) => { e.stopPropagation(); toggleCompact(); },
     }, `${subsDone}/${subs.length}`),
   ].filter(Boolean);
-  return h('div', { class: 'task' + (task.done ? ' done' : '') + (inline ? ' inline' : '') },
+  const doing = isDoing(task);
+  // Appui long (ou clic droit) sur le rond : la tâche passe « en cours », ou en revient.
+  let timer = null;
+  let held = false;
+  const hold = () => { held = true; navigator.vibrate?.(15); setDoing(task, !doing); };
+  return h('div', { class: 'task' + (task.done ? ' done' : '') + (doing ? ' doing' : '') + (inline ? ' inline' : '') },
     h('button', {
       class: 'check',
       'aria-label': task.done ? 'Marquer comme à faire' : 'Marquer comme fait',
-      onclick: (e) => { e.stopPropagation(); toggle(task, e.currentTarget, stay); },
-    }, h('i', { html: CHECK_SVG })),
+      title: task.done ? '' : 'Clic : fait. Appui long ou clic droit : en cours.',
+      onpointerdown: () => { held = false; if (!task.done) timer = setTimeout(hold, 450); },
+      onpointerup: () => clearTimeout(timer),
+      onpointerleave: () => clearTimeout(timer),
+      onpointercancel: () => clearTimeout(timer),
+      oncontextmenu: (e) => { e.preventDefault(); clearTimeout(timer); if (!held && !task.done) hold(); },
+      onclick: (e) => { e.stopPropagation(); if (held) { held = false; return; } toggle(task, e.currentTarget, stay); },
+    }, h('i', { html: doing ? HOURGLASS_SVG : CHECK_SVG })),
     h('div', {
       class: 'body', role: 'button', tabindex: '0',
       onclick: (e) => { e.stopPropagation(); openSheet(task); },
@@ -131,9 +152,17 @@ function renderTasks() {
   let done = doneToday;
   let empty = ["Rien pour aujourd'hui", 'Profite, ou ajoute une tâche ci-dessous.'];
 
+  // Les tâches en cours quittent « En retard » et « Aujourd'hui » pour un groupe à part, tout en bas.
+  const started = [...late, ...todays].filter(isDoing);
+  const lateTodo = late.filter((x) => !isDoing(x));
+  const todaysTodo = todays.filter((x) => !isDoing(x));
+  future.sort(doingLast);
+  undated.sort(doingLast);
+
   if (state.view === 'today') {
-    nodes.push(...group('En retard', late, { late: true }));
-    nodes.push(...group("Aujourd'hui", todays, { showDate: false }));
+    nodes.push(...group('En retard', lateTodo, { late: true }));
+    nodes.push(...group("Aujourd'hui", todaysTodo, { showDate: false }));
+    nodes.push(...group('En cours', started));
     const n = late.length + todays.length;
     if (n) sub += ` · ${n} à faire`;
   } else if (state.view === 'upcoming') {
@@ -155,8 +184,9 @@ function renderTasks() {
     sub = `${open.length} à faire`;
     done = doneAll;
     empty = ['Aucune tâche', 'Ajoute la première ci-dessous.'];
-    nodes.push(...group('En retard', late, { late: true }));
-    nodes.push(...group("Aujourd'hui", todays, { showDate: false }));
+    nodes.push(...group('En retard', lateTodo, { late: true }));
+    nodes.push(...group("Aujourd'hui", todaysTodo, { showDate: false }));
+    nodes.push(...group('En cours', started));
     nodes.push(...group('À venir', future));
     nodes.push(...group('Sans date', undated));
   }
@@ -280,7 +310,7 @@ const isDesktop = () => window.matchMedia('(min-width: 900px)').matches;
 
 function renderHome() {
   const t = today();
-  const due = state.tasks.filter((x) => !x.done && x.due && x.due <= t).sort((a, b) => a.due.localeCompare(b.due));
+  const due = state.tasks.filter((x) => !x.done && x.due && x.due <= t).sort((a, b) => doingLast(a, b) || a.due.localeCompare(b.due));
   const { favs, recents } = notes.home();
   const grid = (list, star) => h('div', { class: 'home-grid' }, list.map((n) =>
     h('button', { class: 'home-note card', onclick: () => notes.open(n.id) },
@@ -320,7 +350,7 @@ async function refresh() {
 async function toggle(task, btn, stay = false) {
   const finishing = !task.done;
   const before = leftToday();
-  await store.update(task.id, { done: finishing });
+  await store.update(task.id, finishing && task.status ? { done: true, status: null } : { done: finishing });
   // Une tâche qui se répète : la suivante est créée dès qu'on coche celle-ci.
   if (finishing && task.repeat) {
     const due = shift(task.due ?? today(), task.repeat);
@@ -404,6 +434,14 @@ function renderSheetDomains() {
   );
 }
 
+function renderSheetStatus() {
+  const pick = (value, label) => h('button', {
+    type: 'button', class: 'chip' + (state.editStatus === value ? ' on' : ''),
+    onclick: () => { state.editStatus = value; renderSheetStatus(); },
+  }, label);
+  $('e-status').replaceChildren(pick('', 'À faire'), pick('doing', '⏳ En cours'));
+}
+
 function openSheet(task) {
   state.editing = task.id;
   state.editDomain = task.domain;
@@ -412,6 +450,8 @@ function openSheet(task) {
   $('e-notes').value = task.notes ?? '';
   $('e-time').value = task.remind_at ? timeOf(task.remind_at) : '';
   $('e-repeat').value = task.repeat ?? '';
+  state.editStatus = task.status === 'doing' ? 'doing' : '';
+  renderSheetStatus();
   const sorted = [...state.notes].sort((a, b) => (a.title || '').localeCompare(b.title || '', 'fr'));
   $('e-note').replaceChildren(
     h('option', { value: '' }, 'Aucune'),
@@ -458,6 +498,8 @@ function setupSheet() {
     }
     const repeat = $('e-repeat').value || null;
     if ((before?.repeat ?? null) !== repeat) patch.repeat = repeat;
+    const status = state.editStatus || null;
+    if ((before?.status ?? null) !== status) patch.status = status;
     await store.update(state.editing, patch);
     // Tâche renommée : la ligne « [ ] … » qui la place dans le texte de sa note suit.
     const home = before?.note_id && state.notes.find((n) => n.id === before.note_id);

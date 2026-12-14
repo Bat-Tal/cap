@@ -152,3 +152,6 @@ grant select, insert, update, delete
 
 -- Notes favorites, synchronisées entre appareils. À exécuter une fois dans Supabase.
 alter table public.notes add column if not exists favorite boolean not null default false;
+
+-- Statut d'une tâche : vide = à faire, 'doing' = en cours.
+alter table public.tasks add column if not exists status text check (status in ('doing'));
