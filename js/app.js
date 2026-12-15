@@ -26,11 +26,16 @@ const noteOf = (task) => (task.note_id ? state.notes.find((n) => n.id === task.n
 // ---------- Une ligne de tâche (utilisée dans la to-do et dans les notes) ----------
 
 // stay : la ligne reste en place une fois cochée (dans une note), au lieu de partir vers « Terminé ».
-const COMPACT_KEY = 'cap.subs.compact';
-document.body.classList.toggle('subs-compact', localStorage.getItem(COMPACT_KEY) === '1');
-function toggleCompact() {
-  const on = document.body.classList.toggle('subs-compact');
-  localStorage.setItem(COMPACT_KEY, on ? '1' : '0');
+// Sous-tâches repliées : tâche par tâche, et retenu sur l'appareil.
+const FOLDED_KEY = 'cap.subs.folded';
+const folded = new Set((() => { try { return JSON.parse(localStorage.getItem(FOLDED_KEY)) ?? []; } catch { return []; } })());
+function toggleFold(id) {
+  if (!folded.delete(id)) folded.add(id);
+  localStorage.setItem(FOLDED_KEY, JSON.stringify([...folded]));
+  // La même tâche peut être affichée à plusieurs endroits (to-do, note, recherche).
+  for (const row of document.querySelectorAll('.task')) {
+    if (row.dataset.id === id) row.classList.toggle('subs-folded', folded.has(id));
+  }
 }
 
 // Statut « en cours » : la tâche est commencée, pas finie.
@@ -79,11 +84,11 @@ function taskRow(task, { showDate = true, showNote = true, stay = false, inline 
       : showDate && task.due && h('span', { class: late ? 'late' : '' }, label(task.due)),
     !task.done && task.remind_at && h('span', { class: 'bell' }, '🔔 ' + timeOf(task.remind_at)),
     !task.done && task.repeat && h('span', { class: 'bell', title: 'Se répète' }, '↻'),
-    // Le compteur replie ou déplie les sous-tâches de toutes les tâches d'un coup (mode aperçu).
+    // Le compteur replie ou déplie les sous-tâches de cette tâche seulement.
     subs.length > 0 && h('span', {
       class: 'subs-toggle' + (subsDone === subs.length ? ' all-done' : ''),
-      role: 'button', tabindex: '0', title: 'Replier ou déplier toutes les sous-tâches',
-      onclick: (e) => { e.stopPropagation(); toggleCompact(); },
+      role: 'button', tabindex: '0', title: 'Replier ou déplier les sous-tâches',
+      onclick: (e) => { e.stopPropagation(); toggleFold(task.id); },
     }, `${subsDone}/${subs.length}`),
   ].filter(Boolean);
   const doing = isDoing(task);
@@ -91,7 +96,10 @@ function taskRow(task, { showDate = true, showNote = true, stay = false, inline 
   let timer = null;
   let held = false;
   const hold = () => { held = true; navigator.vibrate?.(15); setDoing(task, !doing); };
-  return h('div', { class: 'task' + (task.done ? ' done' : '') + (doing ? ' doing' : '') + (inline ? ' inline' : '') },
+  return h('div', {
+    class: 'task' + (task.done ? ' done' : '') + (doing ? ' doing' : '') + (inline ? ' inline' : '') + (folded.has(task.id) ? ' subs-folded' : ''),
+    'data-id': task.id,
+  },
     h('button', {
       class: 'check',
       'aria-label': task.done ? 'Marquer comme à faire' : 'Marquer comme fait',

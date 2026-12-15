@@ -524,8 +524,8 @@ button:disabled { opacity: .5; }
   background: color-mix(in srgb, var(--muted) 14%, transparent);
 }
 .subs-toggle::after { content: "▾"; font-size: 11px; transition: transform .15s; }
-body.subs-compact .subs-toggle::after { transform: rotate(-90deg); }
-body.subs-compact .subs { display: none; }
+.task.subs-folded .subs-toggle::after { transform: rotate(-90deg); }
+.task.subs-folded .subs { display: none; }
 
 /* iPhone : les champs heure et date ont une largeur minimale propre à Safari, qui les faisait
    déborder de leur colonne et chevaucher le champ voisin. */

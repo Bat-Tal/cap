@@ -2,7 +2,7 @@
 //    Réseau d'abord : on a toujours la dernière version quand on est en ligne.
 //    Les données (Supabase) ne passent pas par ici.
 // 2. Reçoit les notifications envoyées par Supabase et les affiche, même app fermée.
-const CACHE = 'cap-v4';
+const CACHE = 'cap-v5';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => {
