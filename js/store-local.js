@@ -3,7 +3,7 @@
 
 import { today, addDays } from './dates.js';
 
-const TASKS = 'cap.tasks.v4';
+const TASKS = 'cap.tasks.v5';
 const NOTES = 'cap.notes.v3';
 
 const now = () => new Date().toISOString();
@@ -39,6 +39,9 @@ function seed() {
     mk('[Test] Choisir la périodicité de déclaration URSSAF', 'micro', addDays(t, 5)),
     mk('[Test] Prendre rendez-vous chez le dentiste', 'perso', null),
     mk('[Test] Créer les comptes Supabase et GitHub', 'perso', t, { done: true, done_at: now() }),
+    mk('[Test] Rendez-vous conseiller France Travail', 'chomage', addDays(t, 3), { kind: 'rdv', start_time: '09:00', note_id: note.id, notes: 'Apporter une pièce d\'identité et le CV.' }),
+    mk('[Test] Dentiste', 'perso', addDays(t, 12), { kind: 'rdv', start_time: '17:30' }),
+    mk('[Test] Entretien téléphonique', 'candidatures', t, { kind: 'rdv', start_time: '14:00' }),
   ];
   save(NOTES, [folder, note, docs, other]);
   save(TASKS, tasks);
@@ -67,10 +70,10 @@ export const local = {
     return load(TASKS);
   },
 
-  async add({ title, domain = 'perso', due = null, notes = '', note_id = null, remind_at = null, repeat = null }) {
+  async add({ title, domain = 'perso', due = null, notes = '', note_id = null, remind_at = null, repeat = null, kind = 'task', start_time = null }) {
     const task = {
       id: crypto.randomUUID(),
-      title, domain, due, notes, note_id, remind_at, repeat, reminded_at: null,
+      title, domain, due, notes, note_id, remind_at, repeat, reminded_at: null, kind, start_time,
       done: false, done_at: null,
       created_at: now(), updated_at: now(),
     };

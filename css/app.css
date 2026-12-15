@@ -596,3 +596,58 @@ main[hidden] { display: none; }
 .note-ico { position: absolute; left: 14px; top: 0; height: 48px; display: none; align-items: center; color: var(--accent); pointer-events: none; }
 .note-field input.is-page { padding-left: 37px; }
 .note-field input.is-page ~ .note-ico { display: flex; }
+
+/* ---------- Agenda : rendez-vous ---------- */
+.field[hidden], #e-delete[hidden] { display: none; }
+.tabbar { grid-template-columns: repeat(4, 1fr); }
+#agenda-new { width: 40px; height: 40px; }
+.event {
+  display: flex; align-items: center; gap: 12px; padding: 10px 14px 10px 10px;
+  border-top: 1px solid var(--line); cursor: pointer; outline-offset: -2px;
+}
+.event:first-child { border-top: 0; }
+.event:hover { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.cal {
+  flex: none; width: 52px; min-height: 58px; border-radius: 12px; overflow: hidden;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.05;
+  background: color-mix(in srgb, var(--accent) 11%, transparent); color: var(--accent);
+}
+.cal small { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
+.cal b { font-size: 22px; font-weight: 800; color: var(--text); }
+.event.now .cal { background: var(--accent); color: var(--accent-text); }
+.event.now .cal b { color: var(--accent-text); }
+.event-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.event-body .title { font-weight: 600; }
+.event-time { color: var(--text); font-weight: 700; }
+.soon {
+  flex: none; font-size: 12px; font-weight: 700; padding: 4px 9px; border-radius: 999px;
+  color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.event.now .soon { color: var(--accent-text); background: var(--accent); }
+.event.past { opacity: .6; }
+.event.past .cal { background: color-mix(in srgb, var(--muted) 14%, transparent); color: var(--muted); }
+.event.compact { padding: 8px 12px 8px 10px; gap: 10px; }
+.event.compact .cal { width: 44px; min-height: 48px; border-radius: 10px; }
+.event.compact .cal b { font-size: 18px; }
+.event.compact .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Widget agenda sur l'accueil */
+.home-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
+.widget { display: flex; flex-direction: column; }
+.widget-title {
+  display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 14px;
+  font-size: 17px; font-weight: 700; text-align: left; border-bottom: 1px solid var(--line);
+}
+.widget-title .go { margin-left: auto; color: var(--muted); }
+.widget-title:hover { color: var(--accent); }
+.widget .hint { margin: 0; padding: 16px 14px; }
+.widget-more {
+  min-height: 42px; padding: 0 14px; text-align: left; font-size: 14px; font-weight: 600;
+  color: var(--muted); border-top: 1px solid var(--line);
+}
+.widget-more.add { color: var(--accent); }
+.widget-more:hover { color: var(--accent); }
+@media (min-width: 900px) {
+  .home-cols { grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; }
+  .widget { margin-top: 12px; position: sticky; top: 0; }
+}

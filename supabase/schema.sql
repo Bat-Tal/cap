@@ -163,3 +163,7 @@ alter table public.notes add column if not exists archived_at timestamptz;
 alter table public.tasks drop constraint if exists tasks_repeat_check;
 alter table public.tasks add constraint tasks_repeat_check
   check (repeat in ('daily', 'weekly', 'biweekly', 'monthly', 'yearly'));
+
+-- Agenda : rendez-vous rangés à part de la to-do. Voir agenda.sql.
+alter table public.tasks add column if not exists kind text not null default 'task';
+alter table public.tasks add column if not exists start_time text;

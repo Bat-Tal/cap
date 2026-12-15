@@ -1,5 +1,5 @@
 import { store, auth, push, isLocal, DOMAINS } from './store.js';
-import { today, addDays, label, longLabel, shift, timeOf, at } from './dates.js';
+import { today, addDays, diffDays, fromISO, label, longLabel, shift, timeOf, at } from './dates.js';
 import { initSettings } from './settings.js';
 import { TASK_RE } from './render.js';
 import { confetti, party, streak, doneDay, winLine } from './fun.js';
@@ -9,10 +9,11 @@ import { initNotes } from './notes.js';
 const domainLabel = (id) => DOMAINS.find((d) => d.id === id)?.label ?? 'Perso';
 
 const state = {
-  screen: 'tasks', // tasks | notes | note
+  screen: 'tasks', // home | tasks | agenda | notes | note | settings
   view: 'today', // today | upcoming | all
   domain: 'all',
-  tasks: [],
+  tasks: [], // la to-do, sans les rendez-vous
+  events: [], // les rendez-vous de l'agenda
   notes: [],
   archived: [], // pages supprimées, gardées dans la corbeille
   draft: { due: today(), domain: 'perso' },
@@ -122,6 +123,95 @@ function taskRow(task, { showDate = true, showNote = true, stay = false, inline 
       }, h('span', { html: NOTE_SVG }), note.title || 'Sans titre'),
     ),
   );
+}
+
+// ---------- Agenda : les rendez-vous, à part de la to-do ----------
+
+const isEvent = (x) => x.kind === 'rdv';
+const byWhen = (a, b) =>
+  (a.due ?? '9999').localeCompare(b.due ?? '9999')
+  || (a.start_time ?? '').localeCompare(b.start_time ?? '')
+  || a.created_at.localeCompare(b.created_at);
+const upcomingEvents = () => state.events.filter((x) => !x.done && (!x.due || x.due >= today())).sort(byWhen);
+
+// « 09:00 » s'affiche « 9h00 ».
+const hourLabel = (t) => (t ? `${Number(t.slice(0, 2))}h${t.slice(3, 5)}` : '');
+const fmtDow = new Intl.DateTimeFormat('fr-FR', { weekday: 'short' });
+const fmtMon = new Intl.DateTimeFormat('fr-FR', { month: 'short' });
+const fmtMonth = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' });
+const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+// La petite page de calendrier à gauche d'un rendez-vous.
+function dateBadge(iso) {
+  if (!iso) return h('span', { class: 'cal empty-cal' }, h('b', {}, '?'));
+  const d = fromISO(iso);
+  return h('span', { class: 'cal' },
+    h('small', {}, fmtDow.format(d).replace('.', '')),
+    h('b', {}, String(d.getDate())),
+    h('small', {}, fmtMon.format(d).replace('.', '')));
+}
+
+// compact : version courte pour le widget de l'accueil.
+function eventRow(ev, { compact = false } = {}) {
+  const note = noteOf(ev);
+  const n = ev.due ? diffDays(ev.due, today()) : null;
+  const soon = ev.done || n == null || n < 0 ? '' : n === 0 ? "Aujourd'hui" : n === 1 ? 'Demain' : `J-${n}`;
+  const text = (ev.notes ?? '').replace(/^\s*\[[ xX]?\]\s+/gm, '• ').trim();
+  const meta = [
+    ev.start_time && h('strong', { class: 'event-time' }, hourLabel(ev.start_time)),
+    h('span', { class: 'dot ' + ev.domain }),
+    domainLabel(ev.domain),
+    !ev.done && ev.remind_at && h('span', { class: 'bell' }, '🔔 ' + timeOf(ev.remind_at)),
+  ].filter(Boolean);
+  return h('div', {
+    class: 'event' + (ev.done ? ' past' : '') + (n === 0 && !ev.done ? ' now' : '') + (compact ? ' compact' : ''),
+    role: 'button', tabindex: '0',
+    onclick: () => openSheet(ev),
+    onkeydown: (e) => { if (e.key === 'Enter') openSheet(ev); },
+  },
+    dateBadge(ev.due),
+    h('div', { class: 'event-body' },
+      h('span', { class: 'title' }, ev.title),
+      h('span', { class: 'meta' }, meta),
+      !compact && text && h('span', { class: 'detail' }, text),
+      !compact && note && h('button', {
+        class: 'note-link', type: 'button',
+        onclick: (e) => { e.stopPropagation(); notes.open(note.id); },
+      }, h('span', { html: NOTE_SVG }), note.title || 'Sans titre'),
+    ),
+    soon && h('span', { class: 'soon' }, soon),
+  );
+}
+
+const newEvent = () => openSheet({ kind: 'rdv', title: '', domain: state.domain === 'all' ? 'perso' : state.domain, due: today(), notes: '' });
+
+function renderAgenda() {
+  const next = upcomingEvents();
+  const past = state.events.filter((x) => !next.includes(x)).sort((a, b) => byWhen(b, a));
+  const nodes = [];
+  // Un groupe par mois.
+  const months = new Map();
+  for (const ev of next) {
+    const key = ev.due ? ev.due.slice(0, 7) : '';
+    if (!months.has(key)) months.set(key, []);
+    months.get(key).push(ev);
+  }
+  for (const [key, list] of months) {
+    nodes.push(h('div', { class: 'group-title' }, key ? capital(fmtMonth.format(fromISO(key + '-01'))) : 'Sans date'));
+    nodes.push(h('div', { class: 'card' }, list.map((ev) => eventRow(ev))));
+  }
+  if (!next.length) {
+    nodes.push(h('div', { class: 'empty' }, h('span', { class: 'big' }, '📅'), h('strong', {}, 'Aucun rendez-vous à venir'), 'Ajoute le prochain avec le bouton +.'));
+  }
+  if (past.length) {
+    nodes.push(h('details', { class: 'done-group' },
+      h('summary', {}, `Passés (${past.length})`),
+      h('div', { class: 'card' }, past.map((ev) => eventRow(ev)))));
+  }
+  const wasOpen = $('agenda').querySelector('details.done-group')?.open;
+  $('agenda').replaceChildren(...nodes);
+  if (wasOpen) $('agenda').querySelector('details.done-group')?.setAttribute('open', '');
+  $('agenda-sub').textContent = next.length ? `${next.length} à venir` : '';
 }
 
 // ---------- Écran Tâches ----------
@@ -298,7 +388,7 @@ window.addEventListener('popstate', async (e) => {
 
 function show(screen) {
   state.screen = screen;
-  for (const s of ['login', 'home', 'tasks', 'notes', 'note', 'settings']) $('screen-' + s).hidden = s !== screen;
+  for (const s of ['login', 'home', 'tasks', 'agenda', 'notes', 'note', 'settings']) $('screen-' + s).hidden = s !== screen;
   $('tabbar').hidden = screen === 'login';
   if (screen === 'login') return;
   remember(screen);
@@ -322,11 +412,24 @@ function renderHome() {
       h('span', { class: 'tree-name' }, n.title || 'Sans titre'),
       star && h('span', { class: 'star' }, '★'),
     )));
+  // Widget agenda : les prochains rendez-vous, à côté des tâches du jour.
+  const next = upcomingEvents();
+  const widget = h('aside', { class: 'widget card' },
+    h('button', { class: 'widget-title', onclick: () => show('agenda') }, '📅 Agenda', h('span', { class: 'go' }, '›')),
+    next.length
+      ? next.slice(0, 4).map((ev) => eventRow(ev, { compact: true }))
+      : h('p', { class: 'hint' }, 'Aucun rendez-vous à venir.'),
+    next.length > 4 && h('button', { class: 'widget-more', onclick: () => show('agenda') }, `+ ${next.length - 4} de plus`),
+    h('button', { class: 'widget-more add', onclick: newEvent }, '+ Nouveau rendez-vous'),
+  );
   $('home').replaceChildren(...[
-    h('button', { class: 'home-title', onclick: () => show('tasks') }, "Aujourd'hui", h('span', { class: 'go' }, '›')),
-    due.length
-      ? h('div', { class: 'card' }, due.map((x) => taskRow(x)))
-      : h('p', { class: 'hint' }, "Rien à faire aujourd'hui 🎉"),
+    h('div', { class: 'home-cols' },
+      h('div', { class: 'home-main' },
+        h('button', { class: 'home-title', onclick: () => show('tasks') }, "Aujourd'hui", h('span', { class: 'go' }, '›')),
+        due.length
+          ? h('div', { class: 'card' }, due.map((x) => taskRow(x)))
+          : h('p', { class: 'hint' }, "Rien à faire aujourd'hui 🎉")),
+      widget),
     h('hr', { class: 'home-sep' }),
     h('button', { class: 'home-title', onclick: () => show('notes') }, 'Notes', h('span', { class: 'go' }, '›')),
     favs.length > 0 && h('div', { class: 'group-title' }, 'Favorites'),
@@ -340,6 +443,7 @@ function renderHome() {
 function renderScreen() {
   if (state.screen === 'tasks') renderTasks();
   else if (state.screen === 'home') renderHome();
+  else if (state.screen === 'agenda') renderAgenda();
   else if (state.screen === 'notes') notes.renderList();
   else if (state.screen === 'settings') settings.render();
   else notes.renderTasks();
@@ -410,7 +514,15 @@ function renderSearch() {
     .filter((t) => plain(t.title).includes(q) || plain(t.notes).includes(q))
     .sort((a, b) => Number(a.done) - Number(b.done) || byDue(a, b));
 
+  const foundEvents = state.events
+    .filter((t) => plain(t.title).includes(q) || plain(t.notes).includes(q))
+    .sort((a, b) => Number(a.done) - Number(b.done) || byWhen(a, b));
+
   const nodes = [];
+  if (foundEvents.length) {
+    nodes.push(h('div', { class: 'group-title' }, `Rendez-vous (${foundEvents.length})`));
+    nodes.push(h('div', { class: 'card' }, foundEvents.map((ev) => eventRow(ev))));
+  }
   if (foundTasks.length) {
     nodes.push(h('div', { class: 'group-title' }, `Tâches (${foundTasks.length})`));
     nodes.push(h('div', { class: 'card' }, foundTasks.map((t) => taskRow(t))));
@@ -424,13 +536,22 @@ function renderSearch() {
           h('strong', {}, n.title || 'Sans titre'),
           !inTitle && h('small', {}, snippet(n.body, q)))))));
   }
-  if (!nodes.length) nodes.push(h('div', { class: 'empty' }, h('strong', {}, 'Rien trouvé'), `Aucune note ni tâche ne contient « ${state.query.trim()} ».`));
+  if (!nodes.length) nodes.push(h('div', { class: 'empty' }, h('strong', {}, 'Rien trouvé'), `Aucune note, tâche ni rendez-vous ne contient « ${state.query.trim()} ».`));
   $('results-' + state.screen).replaceChildren(...nodes);
 }
 
 // Une seule source de vérité : on relit tout, puis on redessine l'écran affiché.
 async function refresh() {
-  [state.tasks, state.notes, state.archived] = await Promise.all([store.list(), store.listNotes(), store.listArchived()]);
+  let all;
+  [all, state.notes, state.archived] = await Promise.all([store.list(), store.listNotes(), store.listArchived()]);
+  // Un rendez-vous dont le jour est passé se range tout seul dans « Passés ».
+  const gone = all.filter((x) => isEvent(x) && !x.done && x.due && x.due < today());
+  if (gone.length) {
+    for (const ev of gone) await store.update(ev.id, { done: true });
+    all = await store.list();
+  }
+  state.tasks = all.filter((x) => !isEvent(x));
+  state.events = all.filter(isEvent);
   renderScreen();
 }
 
@@ -579,8 +700,31 @@ async function resolveNote() {
   return created.id;
 }
 
+// Tâche ou rendez-vous : le type choisi adapte la fiche (heure à la place du statut et de la répétition).
+function renderSheetKind() {
+  const rdv = state.editKind === 'rdv';
+  const pick = (value, text) => h('button', {
+    type: 'button', class: 'chip' + (state.editKind === value ? ' on' : ''),
+    onclick: () => { state.editKind = value; renderSheetKind(); },
+  }, text);
+  $('e-kind').replaceChildren(pick('task', '✓ Tâche'), pick('rdv', '📅 Rendez-vous'));
+  $('e-title-label').textContent = rdv ? 'Rendez-vous' : 'Tâche';
+  $('e-due-label').textContent = rdv ? 'Date' : 'Échéance';
+  $('e-status-field').hidden = rdv;
+  $('e-repeat-field').hidden = rdv;
+  $('e-start-field').hidden = !rdv;
+  $('e-notes').placeholder = rdv
+    ? 'Lieu, personne à voir, choses à apporter…'
+    : 'Précisions… Une ligne qui commence par [ ] devient une sous-tâche à cocher.';
+}
+
+// Sans identifiant, la fiche crée un nouvel élément à l'enregistrement.
 function openSheet(task) {
-  state.editing = task.id;
+  state.editing = task.id ?? null;
+  state.editKind = isEvent(task) ? 'rdv' : 'task';
+  $('e-start').value = task.start_time ?? '';
+  $('e-delete').hidden = !task.id;
+  renderSheetKind();
   state.editDomain = task.domain;
   $('e-title').value = task.title;
   $('e-due').value = task.due ?? '';
@@ -597,7 +741,8 @@ function openSheet(task) {
   paintNote();
   renderSheetDomains();
   $('sheet').showModal();
-  $('e-title').blur();
+  if (task.id) $('e-title').blur();
+  else $('e-title').focus();
 }
 
 function setupSheet() {
@@ -610,7 +755,7 @@ function setupSheet() {
   sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.close(); });
 
   $('e-delete').addEventListener('click', async () => {
-    if (!confirm('Supprimer cette tâche ?')) return;
+    if (!confirm(state.editKind === 'rdv' ? 'Supprimer ce rendez-vous ?' : 'Supprimer cette tâche ?')) return;
     await store.remove(state.editing);
     sheet.close();
     await refresh();
@@ -624,7 +769,10 @@ function setupSheet() {
     const time = $('e-time').value;
     const due = $('e-due').value || (time ? today() : null);
     const remind_at = time ? at(due, time) : null;
-    const before = state.tasks.find((x) => x.id === state.editing);
+    const before = [...state.tasks, ...state.events].find((x) => x.id === state.editing);
+    const rdv = state.editKind === 'rdv';
+    const kind = rdv ? 'rdv' : 'task';
+    const start_time = rdv ? $('e-start').value || null : null;
     const patch = {
       title,
       domain: state.editDomain,
@@ -637,10 +785,21 @@ function setupSheet() {
       patch.remind_at = remind_at;
       patch.reminded_at = null;
     }
-    const repeat = $('e-repeat').value || null;
+    const repeat = rdv ? null : $('e-repeat').value || null;
+    if (!state.editing) {
+      await store.add({ ...patch, remind_at, repeat, kind, start_time });
+      sheet.close();
+      toast(rdv ? "Rendez-vous ajouté à l'agenda 📅" : 'Tâche ajoutée');
+      await refresh();
+      return;
+    }
     if ((before?.repeat ?? null) !== repeat) patch.repeat = repeat;
-    const status = state.editStatus || null;
+    const status = rdv ? null : state.editStatus || null;
     if ((before?.status ?? null) !== status) patch.status = status;
+    if ((before?.kind ?? 'task') !== kind) patch.kind = kind;
+    if ((before?.start_time ?? null) !== start_time) patch.start_time = start_time;
+    // Un rendez-vous passé qu'on reporte à une date à venir revient dans l'agenda.
+    if (rdv && before?.done && due && due >= today()) patch.done = false;
     await store.update(state.editing, patch);
     // Tâche renommée : la ligne « [ ] … » qui la place dans le texte de sa note suit.
     const home = before?.note_id && state.notes.find((n) => n.id === before.note_id);
@@ -660,8 +819,6 @@ function setupSheet() {
 
 // ---------- Démarrage ----------
 
-$('e-notes').placeholder = 'Précisions… Une ligne qui commence par [ ] devient une sous-tâche à cocher.';
-
 setupSearch();
 
 const notes = initNotes({ state, store, taskRow, refresh, show, toast });
@@ -675,6 +832,8 @@ $('segments').addEventListener('click', (e) => {
   renderTasks();
   renderAddOptions();
 });
+
+$('agenda-new').addEventListener('click', newEvent);
 
 $('tabbar').addEventListener('click', async (e) => {
   const screen = e.target.closest('button')?.dataset.screen;

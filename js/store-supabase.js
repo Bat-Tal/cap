@@ -118,11 +118,14 @@ export const remote = {
     return tasks;
   },
 
-  async add({ title, domain = 'perso', due = null, notes: detail = '', note_id = null, remind_at = null, repeat = null }) {
+  async add({ title, domain = 'perso', due = null, notes: detail = '', note_id = null, remind_at = null, repeat = null, kind = 'task', start_time = null }) {
     const row = { id: crypto.randomUUID(), title, domain, due, notes: detail, note_id };
     if (remind_at) row.remind_at = remind_at;
     if (repeat) row.repeat = repeat;
-    const task = { ...row, remind_at, repeat, reminded_at: null, done: false, done_at: null, created_at: now(), updated_at: now() };
+    // Un rendez-vous est une ligne de la même table, rangée à part dans l'agenda.
+    if (kind !== 'task') row.kind = kind;
+    if (start_time) row.start_time = start_time;
+    const task = { ...row, kind, start_time, remind_at, repeat, reminded_at: null, done: false, done_at: null, created_at: now(), updated_at: now() };
     tasks = [...tasks, task];
     send(() => sb.from('tasks').insert(row));
     return task;
