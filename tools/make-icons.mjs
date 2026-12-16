@@ -21,34 +21,52 @@ const chunk = (type, data) => {
   return Buffer.concat([len, body, sum]);
 };
 
-// Distance d'un point à un segment : sert à dessiner la coche avec des bouts arrondis.
-const distSeg = (px, py, ax, ay, bx, by) => {
-  const dx = bx - ax, dy = by - ay;
-  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)));
-  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
-};
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * Math.max(0, Math.min(1, t)));
 
-function icon(size) {
+// Étincelle à quatre branches, aux creux doux.
+const spark = (u, v, cx, cy, r) => Math.abs(u - cx) ** 0.72 + Math.abs(v - cy) ** 0.72 < r ** 0.72;
+
+const BG_TOP = [255, 90, 72], BG_LOW = [216, 22, 60];       // rouge vif vers rouge franc
+const WHITE = [255, 255, 255], CREAM = [255, 243, 176];
+
+// Orbite penchée : demi-axes RX et RY, grand axe incliné de 28° vers le haut à droite.
+const RX = 0.36, RY = 0.19, TILT = (-28 * Math.PI) / 180;
+const CT = Math.cos(TILT), ST = Math.sin(TILT);
+
+// Toi au centre, et l'étincelle qui t'accompagne en orbite. u et v vont de 0 à 1.
+function pixel(u, v) {
+  let c = mix(BG_TOP, BG_LOW, u * 0.35 + v * 0.75 - 0.05);
+  // Position dans le repère de l'orbite : x le long du grand axe, y en travers.
+  const x = ((u - 0.5) * CT + (v - 0.5) * ST) / RX, y = (-(u - 0.5) * ST + (v - 0.5) * CT) / RY;
+  if (Math.abs(Math.hypot(x, y) - 1) < 0.075) c = mix(c, WHITE, 0.6);
+  if (Math.hypot(u - 0.5, v - 0.5) < 0.15) c = WHITE;
+  if (spark(u, v, 0.5 + 0.33 * CT, 0.5 + 0.33 * ST, 0.17)) c = CREAM;
+  return c;
+}
+
+// rounded : coins arrondis et transparents, pour l'onglet du navigateur.
+// Sinon plein cadre : iOS et Android arrondissent eux-mêmes les coins.
+function icon(size, rounded = false) {
   const raw = Buffer.alloc((size * 4 + 1) * size);
   const S = 4; // suréchantillonnage pour des bords lisses
   for (let y = 0; y < size; y++) {
     raw[y * (size * 4 + 1)] = 0;
     for (let x = 0; x < size; x++) {
-      let r = 0, g = 0, b = 0;
+      let r = 0, g = 0, b = 0, n = 0;
       for (let sy = 0; sy < S; sy++) for (let sx = 0; sx < S; sx++) {
         const u = (x + (sx + 0.5) / S) / size;
         const v = (y + (sy + 0.5) / S) / size;
-        // Fond : dégradé bleu vers violet. Plein cadre, iOS arrondit lui-même les coins.
-        let cr = 47 + (138 - 47) * (u * 0.5 + v * 0.5);
-        let cg = 91 + (79 - 91) * (u * 0.5 + v * 0.5);
-        let cb = 216 + (214 - 216) * (u * 0.5 + v * 0.5);
-        const ring = Math.abs(Math.hypot(u - 0.5, v - 0.5) - 0.30);
-        const check = Math.min(distSeg(u, v, 0.37, 0.51, 0.46, 0.60), distSeg(u, v, 0.46, 0.60, 0.64, 0.41));
-        if (ring < 0.032 || check < 0.036) { cr = 255; cg = 255; cb = 255; }
-        r += cr; g += cg; b += cb;
+        if (rounded) {
+          const R = 0.23;
+          const qx = Math.max(Math.abs(u - 0.5) - (0.5 - R), 0), qy = Math.max(Math.abs(v - 0.5) - (0.5 - R), 0);
+          if (Math.hypot(qx, qy) > R) continue;
+        }
+        const c = pixel(u, v);
+        r += c[0]; g += c[1]; b += c[2]; n++;
       }
       const o = y * (size * 4 + 1) + 1 + x * 4;
-      raw[o] = r / (S * S); raw[o + 1] = g / (S * S); raw[o + 2] = b / (S * S); raw[o + 3] = 255;
+      if (n) { raw[o] = r / n; raw[o + 1] = g / n; raw[o + 2] = b / n; }
+      raw[o + 3] = (n / (S * S)) * 255;
     }
   }
   const head = Buffer.alloc(13);
@@ -62,4 +80,5 @@ function icon(size) {
 }
 
 for (const size of [180, 192, 512]) writeFileSync(new URL(`../icons/icon-${size}.png`, import.meta.url), icon(size));
+writeFileSync(new URL('../icons/favicon-64.png', import.meta.url), icon(64, true));
 console.log('icônes créées');
