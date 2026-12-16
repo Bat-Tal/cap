@@ -109,6 +109,30 @@
     <main id="jobs"></main>
   </section>
 
+  <!-- Écran Temps -->
+  <section class="screen" id="screen-time" hidden>
+    <header class="top">
+      <div class="top-row">
+        <h1>Temps</h1>
+        <span id="time-sub" class="sub"></span>
+        <span class="spacer"></span>
+        <button id="time-new" class="round" aria-label="Ajouter du temps">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg>
+        </button>
+      </div>
+      <nav class="segments two-seg" id="time-segments" aria-label="Période">
+        <button data-view="week" class="on">Semaine</button>
+        <button data-view="month">Mois</button>
+      </nav>
+      <div class="time-nav">
+        <button id="time-prev" class="ghost" aria-label="Période précédente">‹</button>
+        <button id="time-period" title="Revenir à aujourd'hui"></button>
+        <button id="time-next" class="ghost" aria-label="Période suivante">›</button>
+      </div>
+    </header>
+    <main id="time"></main>
+  </section>
+
   <!-- Écran Notes : liste -->
   <section class="screen" id="screen-notes" hidden>
     <header class="top">
@@ -219,6 +243,10 @@
     <button data-screen="jobs">
       <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 8h16v11H4z M9 8V5h6v3 M4 13h16" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/></svg>
       Candidatures
+    </button>
+    <button data-screen="time">
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="12" cy="13" r="8" stroke="currentColor" stroke-width="2" fill="none"/><path d="M12 9v4l2.500 2.500 M9.500 2.500h5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+      Temps
     </button>
     <button data-screen="notes">
       <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z M14 3v4h4 M9 12h6 M9 16h6" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/></svg>
@@ -354,6 +382,71 @@
         <span class="spacer"></span>
         <button type="button" id="a-cancel" class="ghost">Annuler</button>
         <button type="submit" id="a-save" class="primary">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Fiche d'une saisie de temps -->
+  <dialog id="time-sheet" class="sheet">
+    <form method="dialog" id="time-form">
+      <div class="sheet-grip"></div>
+      <div class="field">
+        <span>Projet</span>
+        <div class="chips wrap" id="t-projects"></div>
+      </div>
+      <div class="field" id="t-cat-field">
+        <span>Type d'action</span>
+        <div class="chips wrap" id="t-cats"></div>
+      </div>
+      <div class="field">
+        <span>Durée</span>
+        <div class="chips wrap" id="t-durations"></div>
+      </div>
+      <div class="two">
+        <label class="field">
+          <span>Heures</span>
+          <input id="t-hours" type="text" inputmode="decimal" autocomplete="off">
+        </label>
+        <label class="field">
+          <span>Jour</span>
+          <input id="t-day" type="date">
+        </label>
+      </div>
+      <label class="field">
+        <span>Note</span>
+        <input id="t-note" type="text" autocomplete="off" placeholder="Ce que tu as fait, en quelques mots">
+      </label>
+      <div class="sheet-actions">
+        <button type="button" id="t-delete" class="danger">Supprimer</button>
+        <span class="spacer"></span>
+        <button type="button" id="t-cancel" class="ghost">Annuler</button>
+        <button type="submit" id="t-save" class="primary">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Fiche d'un projet du suivi du temps -->
+  <dialog id="tp-sheet" class="sheet">
+    <form method="dialog" id="tp-form">
+      <div class="sheet-grip"></div>
+      <label class="field">
+        <span>Nom du projet ou du client</span>
+        <input id="tp-name" type="text" autocomplete="off" required>
+      </label>
+      <div class="field">
+        <span>Type</span>
+        <div class="chips wrap" id="tp-kind"></div>
+      </div>
+      <label class="field">
+        <span>Prix jour, en euros hors taxes</span>
+        <input id="tp-rate" type="text" inputmode="decimal" autocomplete="off" placeholder="À définir">
+      </label>
+      <p class="hint">Tu peux laisser le prix vide : les récaps se recalculent dès qu'il est renseigné, y compris sur les mois passés.</p>
+      <div class="sheet-actions">
+        <button type="button" id="tp-archive" class="ghost">Archiver</button>
+        <span class="spacer"></span>
+        <button type="button" id="tp-cancel" class="ghost">Annuler</button>
+        <button type="submit" id="tp-save" class="primary">Enregistrer</button>
       </div>
     </form>
   </dialog>

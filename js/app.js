@@ -6,17 +6,19 @@ import { confetti, party, streak, doneDay, winLine } from './fun.js';
 import { $, h, CHECK_SVG, HOURGLASS_SVG, NOTE_SVG } from './ui.js';
 import { initNotes } from './notes.js';
 import { initJobs } from './jobs.js';
+import { initTime } from './time.js';
 
 const domainLabel = (id) => DOMAINS.find((d) => d.id === id)?.label ?? 'Perso';
 
 const state = {
-  screen: 'tasks', // home | tasks | agenda | jobs | notes | note | settings
+  screen: 'tasks', // home | tasks | agenda | jobs | time | notes | note | settings
   view: 'today', // today | upcoming | all
   domain: 'all',
   tasks: [], // la to-do, sans les rendez-vous
   events: [], // les rendez-vous de l'agenda
   notes: [],
   apps: [], // candidatures
+  time: { projects: [], entries: [], billing: [] }, // suivi du temps
   archived: [], // pages supprimées, gardées dans la corbeille
   draft: { due: today(), domain: 'perso' },
   editing: null,
@@ -398,7 +400,7 @@ window.addEventListener('popstate', async (e) => {
 
 function show(screen) {
   state.screen = screen;
-  for (const s of ['login', 'home', 'tasks', 'agenda', 'jobs', 'notes', 'note', 'settings']) $('screen-' + s).hidden = s !== screen;
+  for (const s of ['login', 'home', 'tasks', 'agenda', 'jobs', 'time', 'notes', 'note', 'settings']) $('screen-' + s).hidden = s !== screen;
   $('tabbar').hidden = screen === 'login';
   if (screen === 'login') return;
   remember(screen);
@@ -455,6 +457,7 @@ function renderScreen() {
   else if (state.screen === 'home') renderHome();
   else if (state.screen === 'agenda') renderAgenda();
   else if (state.screen === 'jobs') jobs.render();
+  else if (state.screen === 'time') time.render();
   else if (state.screen === 'notes') notes.renderList();
   else if (state.screen === 'settings') settings.render();
   else notes.renderTasks();
@@ -554,7 +557,7 @@ function renderSearch() {
 // Une seule source de vérité : on relit tout, puis on redessine l'écran affiché.
 async function refresh() {
   let all;
-  [all, state.notes, state.archived, state.apps] = await Promise.all([store.list(), store.listNotes(), store.listArchived(), store.listApps()]);
+  [all, state.notes, state.archived, state.apps, state.time] = await Promise.all([store.list(), store.listNotes(), store.listArchived(), store.listApps(), store.listTime()]);
   // Un rendez-vous dont le jour est passé se range tout seul dans « Passés ».
   const gone = all.filter((x) => isEvent(x) && !x.done && x.due && x.due < today());
   if (gone.length) {
@@ -835,6 +838,7 @@ setupSearch();
 const notes = initNotes({ state, store, taskRow, refresh, show, toast });
 const settings = initSettings({ push, isLocal, toast });
 const jobs = initJobs({ state, store, refresh, toast, openNote: (id) => notes.open(id) });
+const time = initTime({ state, store, refresh, toast });
 
 $('segments').addEventListener('click', (e) => {
   const view = e.target.closest('button')?.dataset.view;
@@ -903,6 +907,7 @@ function setupLogin() {
     state.tasks = [];
     state.notes = [];
     state.apps = [];
+    state.time = { projects: [], entries: [], billing: [] };
     show('login');
   });
 }

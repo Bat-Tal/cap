@@ -6,6 +6,7 @@ import { today, addDays } from './dates.js';
 const TASKS = 'cap.tasks.v5';
 const NOTES = 'cap.notes.v3';
 const APPS = 'cap.apps.v1';
+const TIME = 'cap.time.v1';
 
 const now = () => new Date().toISOString();
 
@@ -66,6 +67,33 @@ function seedApps() {
     mk('[Test] Senior Product Manager', 'Sport Exemple', 'interview', 3, { notes: 'Entretien avec la responsable produit.' }),
     mk('[Test] Product Owner paiement', 'Banque Exemple', 'spotted', 6, { closed: 'dropped' }),
   ]);
+}
+
+// Suivi du temps d'exemple : une semaine en partie remplie.
+function seedTime() {
+  const t = today();
+  const monday = addDays(t, -((new Date(t + 'T12:00').getDay() + 6) % 7));
+  const interne = { id: crypto.randomUUID(), name: '[Test] Interne', billable: false, day_rate: null, archived: false, created_at: now(), updated_at: now() };
+  const client = { id: crypto.randomUUID(), name: '[Test] Client Exemple', billable: true, day_rate: 600, archived: false, created_at: now(), updated_at: now() };
+  const mk = (offset, project, category, hours, note = '') => ({
+    id: crypto.randomUUID(), day: addDays(monday, offset), project_id: project.id, category, hours, note,
+    created_at: now(), updated_at: now(),
+  });
+  save(TIME, {
+    projects: [interne, client],
+    entries: [
+      mk(0, interne, 'commercial', 4), mk(0, client, '', 4, 'Atelier de cadrage'),
+      mk(1, interne, 'application', 4), mk(1, interne, 'vie', 1),
+      mk(2, client, '', 1), mk(2, interne, 'technique', 3),
+      mk(-7, interne, 'commercial', 8), mk(-6, client, '', 8),
+    ],
+    billing: [],
+  });
+}
+
+function loadTime() {
+  if (localStorage.getItem(TIME) === null) seedTime();
+  try { return JSON.parse(localStorage.getItem(TIME)); } catch { return { projects: [], entries: [], billing: [] }; }
 }
 
 function load(key) {
@@ -197,5 +225,57 @@ export const local = {
 
   async removeApp(id) {
     save(APPS, load(APPS).filter((a) => a.id !== id));
+  },
+
+  // ----- Suivi du temps -----
+  async listTime() {
+    return loadTime();
+  },
+
+  async addTimeProject({ name, billable = true, day_rate = null }) {
+    const data = loadTime();
+    const project = { id: crypto.randomUUID(), name, billable, day_rate, archived: false, created_at: now(), updated_at: now() };
+    data.projects.push(project);
+    save(TIME, data);
+    return project;
+  },
+
+  async updateTimeProject(id, patch) {
+    const data = loadTime();
+    const project = data.projects.find((p) => p.id === id);
+    if (!project) return null;
+    Object.assign(project, patch, { updated_at: now() });
+    save(TIME, data);
+    return project;
+  },
+
+  async addTimeEntry({ day, project_id, category = '', hours, note = '' }) {
+    const data = loadTime();
+    const entry = { id: crypto.randomUUID(), day, project_id, category, hours, note, created_at: now(), updated_at: now() };
+    data.entries.push(entry);
+    save(TIME, data);
+    return entry;
+  },
+
+  async updateTimeEntry(id, patch) {
+    const data = loadTime();
+    const entry = data.entries.find((e) => e.id === id);
+    if (!entry) return null;
+    Object.assign(entry, patch, { updated_at: now() });
+    save(TIME, data);
+    return entry;
+  },
+
+  async removeTimeEntry(id) {
+    const data = loadTime();
+    data.entries = data.entries.filter((e) => e.id !== id);
+    save(TIME, data);
+  },
+
+  async setTimeBilling({ month, project_id, category = '', bill }) {
+    const data = loadTime();
+    data.billing = data.billing.filter((b) => !(b.month === month && b.project_id === project_id && b.category === category));
+    data.billing.push({ month, project_id, category, bill });
+    save(TIME, data);
   },
 };

@@ -10,6 +10,9 @@ let tasks = [];
 let notes = [];
 let archived = []; // pages mises à la corbeille
 let apps = []; // candidatures
+let timeProjects = []; // suivi du temps : projets, temps saisi, choix de facturation
+let timeEntries = [];
+let timeBilling = [];
 let errorHandler = () => {};
 let changeHandler = () => {};
 let queue = Promise.resolve();
@@ -46,6 +49,9 @@ function listen() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, changed)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'notes' }, changed)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'applications' }, changed)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'time_projects' }, changed)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'time_entries' }, changed)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'time_billing' }, changed)
     .subscribe();
 }
 
@@ -63,6 +69,9 @@ export const auth = {
     tasks = [];
     notes = [];
     apps = [];
+    timeProjects = [];
+    timeEntries = [];
+    timeBilling = [];
     await sb.auth.signOut();
   },
 };
@@ -104,15 +113,21 @@ export const remote = {
 
   // Relit tout depuis Supabase.
   async sync() {
-    const [t, n, a] = await Promise.all([
+    const [t, n, a, tp, te, tb] = await Promise.all([
       sb.from('tasks').select('*'),
       sb.from('notes').select('*'),
       sb.from('applications').select('*'),
+      sb.from('time_projects').select('*'),
+      sb.from('time_entries').select('*'),
+      sb.from('time_billing').select('*'),
     ]);
     if (t.error) throw t.error;
     if (n.error) throw n.error;
     // Une base pas encore à jour n'a pas cette table : l'app s'ouvre quand même, sans candidatures.
     apps = a.error ? [] : a.data;
+    timeProjects = tp.error ? [] : tp.data;
+    timeEntries = te.error ? [] : te.data;
+    timeBilling = tb.error ? [] : tb.data;
     tasks = t.data;
     notes = n.data.filter((x) => !x.archived_at);
     archived = n.data.filter((x) => x.archived_at);
@@ -232,5 +247,54 @@ export const remote = {
   async removeApp(id) {
     apps = apps.filter((a) => a.id !== id);
     send(() => sb.from('applications').delete().eq('id', id));
+  },
+
+  // ----- Suivi du temps -----
+  async listTime() {
+    return { projects: timeProjects, entries: timeEntries, billing: timeBilling };
+  },
+
+  async addTimeProject({ name, billable = true, day_rate = null }) {
+    const row = { id: crypto.randomUUID(), name, billable, day_rate };
+    const project = { ...row, archived: false, created_at: now(), updated_at: now() };
+    timeProjects = [...timeProjects, project];
+    send(() => sb.from('time_projects').insert(row));
+    return project;
+  },
+
+  async updateTimeProject(id, patch) {
+    const project = timeProjects.find((p) => p.id === id);
+    if (!project) return null;
+    Object.assign(project, patch, { updated_at: now() });
+    send(() => sb.from('time_projects').update(patch).eq('id', id));
+    return project;
+  },
+
+  async addTimeEntry({ day, project_id, category = '', hours, note = '' }) {
+    const row = { id: crypto.randomUUID(), day, project_id, category, hours, note };
+    const entry = { ...row, created_at: now(), updated_at: now() };
+    timeEntries = [...timeEntries, entry];
+    send(() => sb.from('time_entries').insert(row));
+    return entry;
+  },
+
+  async updateTimeEntry(id, patch) {
+    const entry = timeEntries.find((e) => e.id === id);
+    if (!entry) return null;
+    Object.assign(entry, patch, { updated_at: now() });
+    send(() => sb.from('time_entries').update(patch).eq('id', id));
+    return entry;
+  },
+
+  async removeTimeEntry(id) {
+    timeEntries = timeEntries.filter((e) => e.id !== id);
+    send(() => sb.from('time_entries').delete().eq('id', id));
+  },
+
+  // Facturer ou non une ligne de l'analytique du mois (un projet et un type d'action).
+  async setTimeBilling({ month, project_id, category = '', bill }) {
+    const same = (b) => b.month === month && b.project_id === project_id && b.category === category;
+    timeBilling = [...timeBilling.filter((b) => !same(b)), { month, project_id, category, bill }];
+    send(() => sb.from('time_billing').upsert({ month, project_id, category, bill }, { onConflict: 'user_id,month,project_id,category' }));
   },
 };
