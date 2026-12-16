@@ -651,3 +651,60 @@ main[hidden] { display: none; }
   .home-cols { grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; }
   .widget { margin-top: 12px; position: sticky; top: 0; }
 }
+
+/* ---------- Candidatures : cartes et barre de progression ---------- */
+.tabbar { grid-template-columns: repeat(5, 1fr); }
+.tabbar button { min-width: 0; }
+#jobs-new { width: 40px; height: 40px; }
+.jobs-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.job { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; cursor: pointer; outline-offset: -2px; text-align: left; }
+.job-title { font-weight: 700; font-size: 17px; overflow-wrap: anywhere; }
+.job-meta { flex-wrap: wrap; row-gap: 2px; }
+.job-source {
+  margin-left: auto; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+  background: color-mix(in srgb, var(--muted) 14%, transparent);
+}
+.job-why { margin: 0; font-size: 14px; color: var(--text); padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, var(--d-candidatures) 10%, transparent); }
+.job-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.job-row:empty { display: none; }
+.job-row .note-link { margin-top: 0; }
+.job-link { color: var(--accent); font-size: 14px; font-weight: 600; text-decoration: none; min-height: 30px; display: inline-flex; align-items: center; }
+.job-link:hover { text-decoration: underline; }
+.job-actions { display: flex; gap: 8px; margin-top: 2px; }
+.job-btn { flex: 1; min-height: 44px; padding: 0 12px; border-radius: 12px; font-weight: 600; font-size: 15px; transition: transform .12s; }
+.job-btn:active { transform: scale(.96); }
+.job-btn.drop { flex: 0 1 auto; color: var(--muted); border: 1px solid var(--line); }
+.job-btn.keep { background: var(--d-candidatures); color: #fff; }
+@media (prefers-color-scheme: dark) { .job-btn.keep { color: #15161a; } }
+
+/* Une pastille par étape, reliées par un trait qui se remplit. */
+.steps { display: flex; align-items: center; margin: 4px 0 0; }
+.step { flex: 1; height: 28px; display: flex; align-items: center; position: relative; }
+.step:first-child { flex: 0 0 16px; }
+.step::before { content: ""; flex: 1; height: 4px; background: var(--line); transition: background .3s; }
+.step:first-child::before { display: none; }
+.step i {
+  flex: none; width: 16px; height: 16px; border-radius: 50%; background: var(--card);
+  border: 3px solid var(--line); transition: background .3s, border-color .3s, transform .2s;
+}
+.step.past::before, .step.now::before { background: var(--d-candidatures); }
+.step.past i { background: var(--d-candidatures); border-color: var(--d-candidatures); }
+.step.now i { border-color: var(--d-candidatures); transform: scale(1.35); box-shadow: 0 0 0 4px color-mix(in srgb, var(--d-candidatures) 22%, transparent); }
+.step:not(:disabled):hover i { transform: scale(1.35); }
+.step:disabled { opacity: 1; cursor: default; }
+.job-stage { display: flex; align-items: baseline; gap: 8px; font-size: 14px; color: var(--muted); }
+.job-stage strong { color: var(--d-candidatures); font-size: 15px; }
+.job-stage .late { color: var(--late); font-weight: 600; }
+.job-count { margin-left: auto; font-size: 12px; font-weight: 700; }
+.job.won { box-shadow: inset 0 0 0 2px #1f9d6b; }
+.job.won .step.past::before, .job.won .step.now::before { background: #1f9d6b; }
+.job.won .step.past i { background: #1f9d6b; border-color: #1f9d6b; }
+.job.won .step.now i { border-color: #1f9d6b; background: #1f9d6b; box-shadow: 0 0 0 4px color-mix(in srgb, #1f9d6b 22%, transparent); }
+.job.won .job-stage strong { color: #1f9d6b; }
+.job-closed { display: flex; width: 100%; text-align: left; padding: 12px 16px; border-top: 1px solid var(--line); }
+.job-closed:first-child { border-top: 0; }
+#a-status-fields { display: flex; flex-direction: column; gap: 16px; }
+.sheet { overflow-y: auto; }
+@media (min-width: 900px) {
+  .jobs-list { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); align-items: start; }
+}

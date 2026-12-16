@@ -9,6 +9,7 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 let tasks = [];
 let notes = [];
 let archived = []; // pages mises à la corbeille
+let apps = []; // candidatures
 let errorHandler = () => {};
 let changeHandler = () => {};
 let queue = Promise.resolve();
@@ -44,6 +45,7 @@ function listen() {
     .channel('cap-sync')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, changed)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'notes' }, changed)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'applications' }, changed)
     .subscribe();
 }
 
@@ -60,6 +62,7 @@ export const auth = {
     if (channel) { await sb.removeChannel(channel); channel = null; }
     tasks = [];
     notes = [];
+    apps = [];
     await sb.auth.signOut();
   },
 };
@@ -101,12 +104,15 @@ export const remote = {
 
   // Relit tout depuis Supabase.
   async sync() {
-    const [t, n] = await Promise.all([
+    const [t, n, a] = await Promise.all([
       sb.from('tasks').select('*'),
       sb.from('notes').select('*'),
+      sb.from('applications').select('*'),
     ]);
     if (t.error) throw t.error;
     if (n.error) throw n.error;
+    // Une base pas encore à jour n'a pas cette table : l'app s'ouvre quand même, sans candidatures.
+    apps = a.error ? [] : a.data;
     tasks = t.data;
     notes = n.data.filter((x) => !x.archived_at);
     archived = n.data.filter((x) => x.archived_at);
@@ -197,5 +203,34 @@ export const remote = {
     archived = archived.filter((n) => n.id !== id);
     for (const t of tasks) if (t.note_id === id) t.note_id = null;
     send(() => sb.from('notes').delete().eq('id', id));
+  },
+
+  // ----- Candidatures -----
+  async listApps() {
+    return apps;
+  },
+
+  async addApp({ title, company = '', location = '', salary = '', url = null, source = '', why = '', notes: detail = '', note_id = null, stage = 'kept' }) {
+    const row = { id: crypto.randomUUID(), title, company, location, salary, url: url || null, source, why, notes: detail, note_id, stage };
+    const app = { ...row, closed: null, stage_at: now(), created_at: now(), updated_at: now() };
+    apps = [...apps, app];
+    send(() => sb.from('applications').insert(row));
+    return app;
+  },
+
+  async updateApp(id, patch) {
+    const app = apps.find((a) => a.id === id);
+    if (!app) return null;
+    const full = { ...patch };
+    // Changer d'étape, clore ou rouvrir : on note la date, elle sert à savoir depuis quand ça n'a pas bougé.
+    if ('stage' in patch || 'closed' in patch) full.stage_at = now();
+    Object.assign(app, full, { updated_at: now() });
+    send(() => sb.from('applications').update(full).eq('id', id));
+    return app;
+  },
+
+  async removeApp(id) {
+    apps = apps.filter((a) => a.id !== id);
+    send(() => sb.from('applications').delete().eq('id', id));
   },
 };

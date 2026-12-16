@@ -5,6 +5,7 @@ import { today, addDays } from './dates.js';
 
 const TASKS = 'cap.tasks.v5';
 const NOTES = 'cap.notes.v3';
+const APPS = 'cap.apps.v1';
 
 const now = () => new Date().toISOString();
 
@@ -47,8 +48,29 @@ function seed() {
   save(TASKS, tasks);
 }
 
+// Candidatures d'exemple : une à chaque moment du parcours.
+function seedApps() {
+  const ago = (n) => new Date(Date.now() - n * 86400000).toISOString();
+  const mk = (title, company, stage, days, extra = {}) => ({
+    id: crypto.randomUUID(), title, company, stage,
+    location: 'Paris', salary: '', url: 'https://example.com/offre', source: 'LinkedIn',
+    why: '', notes: '', note_id: null, closed: null,
+    stage_at: ago(days), created_at: ago(days + 2), updated_at: ago(days),
+    ...extra,
+  });
+  save(APPS, [
+    mk('[Test] Product Owner IA', 'Maison Exemple', 'spotted', 0, { why: 'Luxe et produit IA : deux de tes priorités.', salary: '65 - 75 K€' }),
+    mk('[Test] Lead Product Owner', 'Marque Exemple', 'spotted', 1, { location: 'Puteaux', why: 'Niveau lead, marque premium.', source: 'Indeed' }),
+    mk('[Test] Product Manager', 'Média Exemple', 'kept', 2, { location: 'Paris, hybride' }),
+    mk('[Test] Chef de produit innovation', 'Hôpital Exemple', 'sent', 9, { source: 'APEC' }),
+    mk('[Test] Senior Product Manager', 'Sport Exemple', 'interview', 3, { notes: 'Entretien avec la responsable produit.' }),
+    mk('[Test] Product Owner paiement', 'Banque Exemple', 'spotted', 6, { closed: 'dropped' }),
+  ]);
+}
+
 function load(key) {
   if (localStorage.getItem(TASKS) === null) seed();
+  if (key === APPS && localStorage.getItem(APPS) === null) seedApps();
   try {
     return JSON.parse(localStorage.getItem(key)) ?? [];
   } catch {
@@ -144,5 +166,36 @@ export const local = {
     const tasks = load(TASKS);
     for (const t of tasks) if (t.note_id === id) t.note_id = null;
     save(TASKS, tasks);
+  },
+
+  // ----- Candidatures -----
+  async listApps() {
+    return load(APPS);
+  },
+
+  async addApp({ title, company = '', location = '', salary = '', url = null, source = '', why = '', notes = '', note_id = null, stage = 'kept' }) {
+    const app = {
+      id: crypto.randomUUID(),
+      title, company, location, salary, url: url || null, source, why, notes, note_id, stage, closed: null,
+      stage_at: now(), created_at: now(), updated_at: now(),
+    };
+    const apps = load(APPS);
+    apps.push(app);
+    save(APPS, apps);
+    return app;
+  },
+
+  async updateApp(id, patch) {
+    const apps = load(APPS);
+    const app = apps.find((a) => a.id === id);
+    if (!app) return null;
+    Object.assign(app, patch, { updated_at: now() });
+    if ('stage' in patch || 'closed' in patch) app.stage_at = now();
+    save(APPS, apps);
+    return app;
+  },
+
+  async removeApp(id) {
+    save(APPS, load(APPS).filter((a) => a.id !== id));
   },
 };
