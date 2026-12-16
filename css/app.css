@@ -648,7 +648,7 @@ main[hidden] { display: none; }
 .widget-more.add { color: var(--accent); }
 .widget-more:hover { color: var(--accent); }
 @media (min-width: 900px) {
-  .home-cols { grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; }
+  .home-cols { grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr); gap: 28px; }
   .home-side { margin-top: 12px; position: sticky; top: 0; }
 }
 
