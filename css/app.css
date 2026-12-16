@@ -649,7 +649,7 @@ main[hidden] { display: none; }
 .widget-more:hover { color: var(--accent); }
 @media (min-width: 900px) {
   .home-cols { grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; }
-  .widget { margin-top: 12px; position: sticky; top: 0; }
+  .home-side { margin-top: 12px; position: sticky; top: 0; }
 }
 
 /* ---------- Candidatures : cartes et barre de progression ---------- */
@@ -807,3 +807,44 @@ main[hidden] { display: none; }
   padding: 12px 14px; font-size: 15px; line-height: 1.45; min-height: 180px; border-radius: 0 0 12px 12px;
 }
 .job-has-desc { font-size: 13px; color: var(--muted); }
+/* Accueil : la colonne des widgets, puis le widget candidatures (piste + prochaines actions). */
+.home-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.jw-track { display: flex; align-items: flex-end; padding: 6px 8px 12px; }
+.jw-col { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 5px; position: relative; }
+.jw-col small { font-size: 10px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.jw-col.on small { color: var(--text); }
+.jw-pawns { display: flex; flex-direction: column-reverse; align-items: center; gap: 3px; min-height: 26px; }
+.jw-pawn {
+  width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; flex: none;
+  font-size: 12px; font-weight: 800; color: #fff; background: var(--d-candidatures);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .18); transition: transform .15s cubic-bezier(.3, 1.6, .5, 1);
+}
+button.jw-pawn:hover { transform: scale(1.18) translateY(-2px); }
+.jw-pawn.count { background: color-mix(in srgb, var(--d-candidatures) 16%, transparent); color: var(--d-candidatures); box-shadow: none; }
+.jw-pawn.late { background: var(--late); animation: jw-nudge 2.4s ease-in-out infinite; }
+.jw-pawn.won { background: #1f9d6b; }
+.jw-pawn.referral { outline: 2px solid #1f9d6b; outline-offset: 1px; }
+@keyframes jw-nudge { 0%, 86%, 100% { transform: none; } 90% { transform: translateY(-4px); } 94% { transform: translateY(0); } 97% { transform: translateY(-2px); } }
+.jw-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--card); border: 2px solid var(--line); z-index: 1; }
+.jw-col.on .jw-dot { background: var(--d-candidatures); border-color: var(--d-candidatures); }
+.jw-col::before { content: ""; position: absolute; left: -50%; right: 50%; bottom: 21px; height: 3px; background: var(--line); }
+.jw-col:first-child::before { display: none; }
+.jw-action { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--line); }
+.jw-ico { font-size: 18px; flex: none; }
+.jw-text { flex: 1; min-width: 0; display: flex; flex-direction: column; text-align: left; }
+.jw-text strong { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jw-text small { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jw-action.late small { color: var(--late); font-weight: 600; }
+.jw-btn {
+  flex: none; min-height: 34px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 700;
+  color: var(--d-candidatures); background: color-mix(in srgb, var(--d-candidatures) 12%, transparent); transition: transform .12s;
+}
+.jw-btn:hover { background: color-mix(in srgb, var(--d-candidatures) 20%, transparent); }
+.jw-btn:active { transform: scale(.94); }
+@media (prefers-reduced-motion: reduce) { .jw-pawn.late { animation: none; } }
+/* Cooptation : une case dans la fiche, une pastille sur la carte. */
+.switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; font-weight: 600; cursor: pointer; }
+.job-referral {
+  font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; white-space: nowrap;
+  color: #1f9d6b; background: color-mix(in srgb, #1f9d6b 14%, transparent);
+}

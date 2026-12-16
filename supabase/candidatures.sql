@@ -41,6 +41,9 @@ create trigger applications_touch_updated_at
 -- Le texte complet de l'annonce, copié par l'agent : il reste lisible même si l'annonce est retirée du site.
 alter table public.applications add column if not exists description text not null default '';
 
+-- Cooptation : case cochée quand un copain travaille dans l'entreprise et peut me recommander.
+alter table public.applications add column if not exists referral boolean not null default false;
+
 grant select, insert, update, delete on public.applications to authenticated, service_role;
 
 do $$

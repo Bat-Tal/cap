@@ -201,10 +201,10 @@ export const local = {
     return load(APPS);
   },
 
-  async addApp({ title, company = '', location = '', salary = '', url = null, source = '', why = '', description = '', notes = '', note_id = null, stage = 'kept' }) {
+  async addApp({ title, company = '', location = '', salary = '', url = null, source = '', why = '', description = '', referral = false, notes = '', note_id = null, stage = 'kept' }) {
     const app = {
       id: crypto.randomUUID(),
-      title, company, location, salary, url: url || null, source, why, description, notes, note_id, stage, closed: null,
+      title, company, location, salary, url: url || null, source, why, description, referral, notes, note_id, stage, closed: null,
       stage_at: now(), created_at: now(), updated_at: now(),
     };
     const apps = load(APPS);

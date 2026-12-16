@@ -7,13 +7,13 @@ import { confetti, party } from './fun.js';
 
 // Les étapes, dans l'ordre. « done » : le texte du bouton qui fait passer à cette étape.
 export const STAGES = [
-  { id: 'spotted', label: 'Repérée' },
-  { id: 'kept', label: 'Retenue', done: 'Je la suis' },
-  { id: 'ready', label: 'CV et lettre prêts', done: 'CV et lettre prêts' },
-  { id: 'sent', label: 'Envoyée', done: 'Candidature envoyée' },
-  { id: 'followup', label: 'Relancée', done: 'Relance faite' },
-  { id: 'interview', label: 'Entretien', done: 'Entretien décroché' },
-  { id: 'offer', label: 'Proposition', done: 'Proposition reçue' },
+  { id: 'spotted', label: 'Repérée', short: 'À trier' },
+  { id: 'kept', label: 'Retenue', short: 'Retenue', done: 'Je la suis' },
+  { id: 'ready', label: 'CV et lettre prêts', short: 'CV', done: 'CV et lettre prêts' },
+  { id: 'sent', label: 'Envoyée', short: 'Envoyée', done: 'Candidature envoyée' },
+  { id: 'followup', label: 'Relancée', short: 'Relance', done: 'Relance faite' },
+  { id: 'interview', label: 'Entretien', short: 'Entretien', done: 'Entretien décroché' },
+  { id: 'offer', label: 'Proposition', short: 'Offre', done: 'Proposition reçue' },
 ];
 const CLOSED = { dropped: 'Écartée', refused: 'Refus' };
 const stageIndex = (app) => Math.max(0, STAGES.findIndex((s) => s.id === app.stage));
@@ -82,6 +82,9 @@ export function initJobs({ state, store, refresh, toast, openNote }) {
     onclick: (e) => e.stopPropagation(),
   }, "Voir l'annonce ↗");
 
+  // Pastille affichée quand un copain peut me coopter pour cette offre.
+  const referral = (app) => app.referral && h('span', { class: 'job-referral' }, '🤝 Cooptation');
+
   const ficheLink = (app) => {
     const n = fiche(app);
     return n && h('button', {
@@ -109,7 +112,7 @@ export function initJobs({ state, store, refresh, toast, openNote }) {
       h('span', { class: 'job-title' }, app.title),
       metaLine(app),
       app.why && h('p', { class: 'job-why' }, app.why),
-      h('div', { class: 'job-row' }, link(app), app.description && h('span', { class: 'job-has-desc' }, '📄 Annonce copiée'), ficheLink(app)),
+      h('div', { class: 'job-row' }, referral(app), link(app), app.description && h('span', { class: 'job-has-desc' }, '📄 Annonce copiée'), ficheLink(app)),
       h('div', { class: 'job-actions' },
         h('button', { type: 'button', class: 'job-btn drop', onclick: (e) => { e.stopPropagation(); close(app, 'dropped'); } }, 'Pas pour moi'),
         h('button', { type: 'button', class: 'job-btn keep', onclick: (e) => { e.stopPropagation(); setStage(app, 'kept', e.currentTarget); } }, '👍 Je la suis')),
@@ -128,7 +131,7 @@ export function initJobs({ state, store, refresh, toast, openNote }) {
         h('strong', {}, STAGES[at].label),
         h('span', { class: late ? 'late' : '' }, late ? `sans nouvelle ${since(app)}` : since(app)),
         h('span', { class: 'job-count' }, `${at + 1}/${STAGES.length}`)),
-      h('div', { class: 'job-row' }, link(app), ficheLink(app)),
+      h('div', { class: 'job-row' }, referral(app), link(app), ficheLink(app)),
       next && h('div', { class: 'job-actions' },
         h('button', { type: 'button', class: 'job-btn drop', onclick: (e) => { e.stopPropagation(); close(app, at >= 3 ? 'refused' : 'dropped'); } }, at >= 3 ? 'Refus reçu' : 'Abandonner'),
         h('button', { type: 'button', class: 'job-btn keep', onclick: (e) => { e.stopPropagation(); setStage(app, next.id, e.currentTarget); } }, '→ ' + next.done)),
@@ -139,7 +142,7 @@ export function initJobs({ state, store, refresh, toast, openNote }) {
     return h('button', { type: 'button', class: 'job-closed', onclick: () => openSheet(app) },
       h('span', { class: 'found-text' },
         h('strong', {}, app.title),
-        h('small', {}, [app.company, CLOSED[app.closed], `étape « ${STAGES[stageIndex(app)].label} »`].filter(Boolean).join(' · '))));
+        h('small', {}, [app.company, app.referral && '🤝 Cooptation', CLOSED[app.closed], `étape « ${STAGES[stageIndex(app)].label} »`].filter(Boolean).join(' · '))));
   }
 
   // Filtre par job visé : les fiches auxquelles au moins une candidature est rattachée.
@@ -222,6 +225,7 @@ export function initJobs({ state, store, refresh, toast, openNote }) {
     $('a-salary').value = app.salary ?? '';
     $('a-url').value = app.url ?? '';
     $('a-notes').value = app.notes ?? '';
+    $('a-referral').checked = !!app.referral;
     $('a-why').textContent = app.why ?? '';
     $('a-why-field').hidden = !app.why;
     $('a-desc').value = app.description ?? '';
@@ -269,6 +273,9 @@ export function initJobs({ state, store, refresh, toast, openNote }) {
       // Le texte de l'annonce ne part que s'il a changé.
       const description = $('a-desc').value.trim();
       if (description !== (state.apps.find((a) => a.id === editing)?.description ?? '')) fields.description = description;
+      // La case cooptation ne part que si elle a changé.
+      const referral = $('a-referral').checked;
+      if (referral !== !!state.apps.find((a) => a.id === editing)?.referral) fields.referral = referral;
       if (!editing) {
         await store.addApp({ ...fields, stage: 'kept' });
         sheet.close();
@@ -286,6 +293,74 @@ export function initJobs({ state, store, refresh, toast, openNote }) {
     });
   }
 
+  // ----- Widget de l'accueil -----
+  // En haut, la piste : chaque candidature en cours est un pion posé sur son étape.
+  // En dessous, les prochaines actions à mener, de la plus pressée à la moins pressée.
+
+  const name = (app) => app.company || app.title;
+
+  function track(open) {
+    const MAX = 3; // pions affichés par étape, le reste est compté
+    return h('div', { class: 'jw-track' }, STAGES.map((s) => {
+      const here = open.filter((a) => a.stage === s.id);
+      // Les offres à trier ne sont pas encore des candidatures : un seul pion avec leur nombre.
+      const pawns = s.id === 'spotted'
+        ? (here.length ? [h('span', { class: 'jw-pawn count', title: `${here.length} à trier` }, String(here.length))] : [])
+        : [
+          ...here.slice(0, MAX).map((a) => h('button', {
+            type: 'button', title: `${name(a)} : ${a.title}`, 'aria-label': `${name(a)}, étape ${s.label}`,
+            class: 'jw-pawn' + (toFollowUp(a) ? ' late' : '') + (a.referral ? ' referral' : '') + (s.id === 'offer' ? ' won' : ''),
+            onclick: () => openSheet(a),
+          }, name(a).trim().charAt(0).toUpperCase())),
+          here.length > MAX && h('span', { class: 'jw-pawn count' }, `+${here.length - MAX}`),
+        ];
+      return h('div', { class: 'jw-col' + (here.length ? ' on' : '') },
+        h('div', { class: 'jw-pawns' }, pawns),
+        h('i', { class: 'jw-dot' }),
+        h('small', {}, s.short));
+    }));
+  }
+
+  // Les actions, dans l'ordre : relances en retard, entretiens, envois, CV à préparer, offres à trier.
+  function nextActions(open, goJobs) {
+    const oldest = (a, b) => (a.stage_at ?? '').localeCompare(b.stage_at ?? '');
+    const at = (id) => open.filter((a) => a.stage === id).sort(oldest);
+    const move = (app, stage, text) => ({ text, run: (e) => setStage(app, stage, e.currentTarget) });
+    const see = (app) => ({ text: 'Voir', run: () => openSheet(app) });
+    const list = [];
+    for (const a of open.filter(toFollowUp).sort(oldest)) {
+      list.push({ icon: '🔔', late: true, title: `Relancer ${name(a)}`, sub: `sans nouvelle ${since(a)}`, app: a,
+        btn: a.stage === 'sent' ? move(a, 'followup', 'Relance faite') : see(a) });
+    }
+    for (const a of at('offer')) list.push({ icon: '🎉', title: `Répondre à ${name(a)}`, sub: `proposition reçue ${since(a)}`, app: a, btn: see(a) });
+    for (const a of at('interview')) list.push({ icon: '🎤', title: `Préparer l'entretien ${name(a)}`, sub: a.title, app: a, btn: see(a) });
+    for (const a of at('ready')) list.push({ icon: '🚀', title: `Envoyer à ${name(a)}`, sub: `CV et lettre prêts ${since(a)}`, app: a, btn: move(a, 'sent', 'Envoyée') });
+    for (const a of at('kept')) {
+      list.push({ icon: a.referral ? '🤝' : '✍️', title: a.referral ? `Cooptation, CV et lettre : ${name(a)}` : `CV et lettre pour ${name(a)}`,
+        sub: `retenue ${since(a)}`, app: a, btn: move(a, 'ready', "C'est prêt") });
+    }
+    const n = at('spotted').length;
+    if (n) list.push({ icon: '👀', title: n === 1 ? '1 offre à trier' : `${n} offres à trier`, sub: 'repérées par ta veille', btn: { text: 'Trier', run: goJobs } });
+    return list;
+  }
+
+  function homeWidget({ goJobs }) {
+    const open = (state.apps ?? []).filter((a) => !a.closed);
+    const actions = nextActions(open, goJobs);
+    const SHOWN = 3;
+    return h('aside', { class: 'widget card jw' },
+      h('button', { class: 'widget-title', onclick: goJobs }, '🎯 Candidatures', h('span', { class: 'go' }, '›')),
+      open.length ? track(open) : h('p', { class: 'hint' }, 'Aucune candidature en cours.'),
+      actions.slice(0, SHOWN).map((x) => h('div', { class: 'jw-action' + (x.late ? ' late' : '') },
+        h('span', { class: 'jw-ico' }, x.icon),
+        h('button', { type: 'button', class: 'jw-text', onclick: () => (x.app ? openSheet(x.app) : goJobs()) },
+          h('strong', {}, x.title), h('small', {}, x.sub)),
+        h('button', { type: 'button', class: 'jw-btn', onclick: x.btn.run }, x.btn.text))),
+      actions.length > SHOWN && h('button', { class: 'widget-more', onclick: goJobs }, actions.length - SHOWN === 1 ? '+ 1 autre action' : `+ ${actions.length - SHOWN} autres actions`),
+      open.length > 0 && !actions.length && h('p', { class: 'hint' }, 'Rien à faire pour le moment : tout est entre les mains des recruteurs ⏳'),
+    );
+  }
+
   setup();
-  return { render };
+  return { render, homeWidget };
 }

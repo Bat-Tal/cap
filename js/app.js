@@ -441,7 +441,7 @@ function renderHome() {
         due.length
           ? h('div', { class: 'card' }, due.map((x) => taskRow(x)))
           : h('p', { class: 'hint' }, "Rien à faire aujourd'hui 🎉")),
-      widget),
+      h('div', { class: 'home-side' }, widget, jobs.homeWidget({ goJobs: () => show('jobs') }))),
     h('hr', { class: 'home-sep' }),
     h('button', { class: 'home-title', onclick: () => show('notes') }, 'Notes', h('span', { class: 'go' }, '›')),
     favs.length > 0 && h('div', { class: 'group-title' }, 'Favorites'),
