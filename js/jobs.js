@@ -19,11 +19,15 @@ const CLOSED = { dropped: 'Écartée', refused: 'Refus' };
 const stageIndex = (app) => Math.max(0, STAGES.findIndex((s) => s.id === app.stage));
 // Sans nouvelle depuis ce nombre de jours après l'envoi (ou la relance) : il est temps de relancer.
 const FOLLOWUP_DAYS = 7;
+const SEARCH_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="2.2" fill="none"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
+// Sans accents ni majuscules : « hermes » trouve « Hermès ».
+const plain = (s) => (s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 export function initJobs({ state, store, refresh, toast, openNote }) {
   let editing = null; // candidature ouverte dans la fiche (null : nouvelle)
   let editStage = 'kept';
   let editClosed = '';
+  let query = ''; // recherche dans le poste et l'entreprise
 
   const fiche = (app) => (app.note_id ? state.notes.find((n) => n.id === app.note_id) : null);
   const daysIn = (app) => diffDays(today(), toISO(new Date(app.stage_at ?? app.created_at)));
@@ -162,7 +166,10 @@ export function initJobs({ state, store, refresh, toast, openNote }) {
     state.jobFilter ??= 'all';
     const all = state.apps ?? [];
     renderFilter(all);
-    const apps = all.filter((a) => state.jobFilter === 'all' || a.note_id === state.jobFilter);
+    // Recherche : tous les mots tapés doivent se trouver dans le poste ou l'entreprise.
+    const words = plain(query).split(/\s+/).filter(Boolean);
+    const found = (a) => { const text = plain(a.title + ' ' + a.company); return words.every((w) => text.includes(w)); };
+    const apps = all.filter((a) => (state.jobFilter === 'all' || a.note_id === state.jobFilter) && found(a));
     const open = apps.filter((a) => !a.closed);
     const spotted = open.filter((a) => a.stage === 'spotted').sort((a, b) => b.created_at.localeCompare(a.created_at));
     // En cours : les plus avancées en haut, puis celles qui attendent depuis le plus longtemps.
@@ -179,7 +186,11 @@ export function initJobs({ state, store, refresh, toast, openNote }) {
       nodes.push(h('div', { class: 'group-title' }, `En cours (${active.length})`));
       nodes.push(h('div', { class: 'jobs-list' }, active.map(activeCard)));
     }
-    if (!open.length) {
+    if (words.length && !apps.length) {
+      nodes.push(h('div', { class: 'empty' }, h('span', { class: 'big' }, '🔍'),
+        h('strong', {}, 'Aucune candidature trouvée'),
+        `Rien ne correspond à « ${query.trim()} » dans les postes ni les entreprises.`));
+    } else if (!open.length && !words.length) {
       nodes.push(h('div', { class: 'empty' }, h('span', { class: 'big' }, '🔭'),
         h('strong', {}, 'Aucune candidature en cours'),
         "Les offres repérées par ta veille arriveront ici. Tu peux aussi en ajouter une avec le bouton +."));
@@ -191,7 +202,8 @@ export function initJobs({ state, store, refresh, toast, openNote }) {
     }
     const wasOpen = $('jobs').querySelector('details.done-group')?.open;
     $('jobs').replaceChildren(...nodes);
-    if (wasOpen) $('jobs').querySelector('details.done-group')?.setAttribute('open', '');
+    // Pendant une recherche, les candidatures closes trouvées sont montrées d'office.
+    if (wasOpen || words.length) $('jobs').querySelector('details.done-group')?.setAttribute('open', '');
 
     const late = active.filter(toFollowUp).length;
     $('jobs-sub').textContent = [
@@ -246,6 +258,22 @@ export function initJobs({ state, store, refresh, toast, openNote }) {
 
   function setup() {
     const sheet = $('app-sheet');
+    const setQuery = (q) => {
+      query = q;
+      if (input.value !== q) input.value = q;
+      input.parentElement.classList.toggle('filled', !!q);
+      render();
+    };
+    const input = h('input', {
+      id: 'search-jobs', type: 'search', placeholder: 'Chercher un poste ou une entreprise', enterkeyhint: 'search',
+      autocomplete: 'off', 'aria-label': 'Chercher un poste ou une entreprise',
+      oninput: (e) => setQuery(e.target.value),
+      onkeydown: (e) => { if (e.key === 'Escape') setQuery(''); },
+    });
+    $('screen-jobs').querySelector('.top-row').after(h('div', { class: 'search' },
+      h('span', { class: 'search-icon', html: SEARCH_SVG }),
+      input,
+      h('button', { type: 'button', class: 'search-clear', 'aria-label': 'Effacer la recherche', onclick: () => { setQuery(''); input.focus(); } }, '✕')));
     $('jobs-new').addEventListener('click', () => openSheet());
     $('a-cancel').addEventListener('click', () => sheet.close());
     sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.close(); });
