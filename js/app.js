@@ -576,8 +576,11 @@ async function toggle(task, btn, stay = false) {
   // Une tâche qui se répète : la suivante est créée dès qu'on coche celle-ci.
   if (finishing && task.repeat) {
     const due = shift(task.due ?? today(), task.repeat);
+    // La suivante repart de zéro : ses sous-tâches sont décochées.
+    const notes = (task.notes ?? '').split('\n')
+      .map((line) => (SUB_RE.test(line) ? line.replace(/\[[ xX]?\]/, '[ ]') : line)).join('\n');
     await store.add({
-      title: task.title, domain: task.domain, notes: task.notes, note_id: task.note_id,
+      title: task.title, domain: task.domain, notes, note_id: task.note_id,
       due, repeat: task.repeat,
       remind_at: task.remind_at ? at(due, timeOf(task.remind_at)) : null,
     });
