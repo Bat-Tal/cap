@@ -109,7 +109,7 @@ export function initJobs({ state, store, refresh, toast, openNote }) {
       h('span', { class: 'job-title' }, app.title),
       metaLine(app),
       app.why && h('p', { class: 'job-why' }, app.why),
-      h('div', { class: 'job-row' }, link(app), ficheLink(app)),
+      h('div', { class: 'job-row' }, link(app), app.description && h('span', { class: 'job-has-desc' }, '📄 Annonce copiée'), ficheLink(app)),
       h('div', { class: 'job-actions' },
         h('button', { type: 'button', class: 'job-btn drop', onclick: (e) => { e.stopPropagation(); close(app, 'dropped'); } }, 'Pas pour moi'),
         h('button', { type: 'button', class: 'job-btn keep', onclick: (e) => { e.stopPropagation(); setStage(app, 'kept', e.currentTarget); } }, '👍 Je la suis')),
@@ -224,6 +224,9 @@ export function initJobs({ state, store, refresh, toast, openNote }) {
     $('a-notes').value = app.notes ?? '';
     $('a-why').textContent = app.why ?? '';
     $('a-why-field').hidden = !app.why;
+    $('a-desc').value = app.description ?? '';
+    $('a-desc-wrap').open = false;
+    $('a-desc-wrap').classList.toggle('filled', !!app.description);
     // Le job visé : une fiche parmi les notes. La fiche déjà choisie reste proposée même si elle a bougé.
     const pages = [...state.notes].sort((a, b) => (a.title || '').localeCompare(b.title || '', 'fr', { numeric: true }));
     const preferred = app.note_id ?? (state.jobFilter !== 'all' ? state.jobFilter : '');
@@ -263,6 +266,9 @@ export function initJobs({ state, store, refresh, toast, openNote }) {
         notes: $('a-notes').value.trim(),
         note_id: $('a-fiche').value || null,
       };
+      // Le texte de l'annonce ne part que s'il a changé.
+      const description = $('a-desc').value.trim();
+      if (description !== (state.apps.find((a) => a.id === editing)?.description ?? '')) fields.description = description;
       if (!editing) {
         await store.addApp({ ...fields, stage: 'kept' });
         sheet.close();

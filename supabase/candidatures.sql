@@ -38,6 +38,9 @@ create trigger applications_touch_updated_at
   before update on public.applications
   for each row execute function public.touch_updated_at();
 
+-- Le texte complet de l'annonce, copié par l'agent : il reste lisible même si l'annonce est retirée du site.
+alter table public.applications add column if not exists description text not null default '';
+
 grant select, insert, update, delete on public.applications to authenticated, service_role;
 
 do $$

@@ -791,3 +791,19 @@ main[hidden] { display: none; }
 .time-invoice .muted { color: var(--muted); }
 .time-warn { margin: 0; font-size: 14px; color: var(--late); }
 .page-row.archived { opacity: .55; }
+
+/* Texte complet de l'annonce, replié dans la fiche d'une candidature. */
+.job-desc { border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
+.job-desc summary {
+  list-style: none; cursor: pointer; min-height: 48px; padding: 0 14px; display: flex; align-items: center;
+  font-size: 13px; font-weight: 600; color: var(--muted);
+}
+.job-desc summary::-webkit-details-marker { display: none; }
+.job-desc summary::after { content: "›"; margin-left: auto; font-size: 18px; transition: transform .15s; }
+.job-desc[open] summary::after { transform: rotate(90deg); }
+.job-desc.filled summary { color: var(--accent); }
+.job-desc textarea {
+  display: block; width: 100%; border: 0; border-top: 1px solid var(--line); background: none; outline: none; resize: vertical;
+  padding: 12px 14px; font-size: 15px; line-height: 1.45; min-height: 180px; border-radius: 0 0 12px 12px;
+}
+.job-has-desc { font-size: 13px; color: var(--muted); }

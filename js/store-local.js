@@ -55,12 +55,12 @@ function seedApps() {
   const mk = (title, company, stage, days, extra = {}) => ({
     id: crypto.randomUUID(), title, company, stage,
     location: 'Paris', salary: '', url: 'https://example.com/offre', source: 'LinkedIn',
-    why: '', notes: '', note_id: null, closed: null,
+    why: '', description: '', notes: '', note_id: null, closed: null,
     stage_at: ago(days), created_at: ago(days + 2), updated_at: ago(days),
     ...extra,
   });
   save(APPS, [
-    mk('[Test] Product Owner IA', 'Maison Exemple', 'spotted', 0, { why: 'Luxe et produit IA : deux de tes priorités.', salary: '65 - 75 K€' }),
+    mk('[Test] Product Owner IA', 'Maison Exemple', 'spotted', 0, { why: 'Luxe et produit IA : deux de tes priorités.', salary: '65 - 75 K€', description: "[Test] À propos du poste\n\nVous pilotez la feuille de route d'un assistant IA interne.\n\nMissions\n- Tenir le backlog et rédiger les User Stories.\n- Animer les rituels agiles avec une équipe de 6 personnes.\n\nProfil\n5 ans d'expérience en gestion de produit, anglais courant." }),
     mk('[Test] Lead Product Owner', 'Marque Exemple', 'spotted', 1, { location: 'Puteaux', why: 'Niveau lead, marque premium.', source: 'Indeed' }),
     mk('[Test] Product Manager', 'Média Exemple', 'kept', 2, { location: 'Paris, hybride' }),
     mk('[Test] Chef de produit innovation', 'Hôpital Exemple', 'sent', 9, { source: 'APEC' }),
@@ -201,10 +201,10 @@ export const local = {
     return load(APPS);
   },
 
-  async addApp({ title, company = '', location = '', salary = '', url = null, source = '', why = '', notes = '', note_id = null, stage = 'kept' }) {
+  async addApp({ title, company = '', location = '', salary = '', url = null, source = '', why = '', description = '', notes = '', note_id = null, stage = 'kept' }) {
     const app = {
       id: crypto.randomUUID(),
-      title, company, location, salary, url: url || null, source, why, notes, note_id, stage, closed: null,
+      title, company, location, salary, url: url || null, source, why, description, notes, note_id, stage, closed: null,
       stage_at: now(), created_at: now(), updated_at: now(),
     };
     const apps = load(APPS);

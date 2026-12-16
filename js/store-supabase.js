@@ -225,9 +225,11 @@ export const remote = {
     return apps;
   },
 
-  async addApp({ title, company = '', location = '', salary = '', url = null, source = '', why = '', notes: detail = '', note_id = null, stage = 'kept' }) {
+  async addApp({ title, company = '', location = '', salary = '', url = null, source = '', why = '', description = '', notes: detail = '', note_id = null, stage = 'kept' }) {
     const row = { id: crypto.randomUUID(), title, company, location, salary, url: url || null, source, why, notes: detail, note_id, stage };
-    const app = { ...row, closed: null, stage_at: now(), created_at: now(), updated_at: now() };
+    // Envoyé seulement s'il y a un texte, pour rester compatible avec une base pas encore à jour.
+    if (description) row.description = description;
+    const app = { ...row, description, closed: null, stage_at: now(), created_at: now(), updated_at: now() };
     apps = [...apps, app];
     send(() => sb.from('applications').insert(row));
     return app;
