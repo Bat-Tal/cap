@@ -171,8 +171,8 @@ export const local = {
     save(NOTES, notes);
   },
 
-  async addNote({ title = '', body = '', parent_id = null } = {}) {
-    const note = { id: crypto.randomUUID(), title, body, parent_id, created_at: now(), updated_at: now() };
+  async addNote({ title = '', body = '', parent_id = null, app_id = null } = {}) {
+    const note = { id: crypto.randomUUID(), title, body, parent_id, app_id, created_at: now(), updated_at: now() };
     const notes = load(NOTES);
     notes.push(note);
     save(NOTES, notes);
@@ -223,8 +223,15 @@ export const local = {
     return app;
   },
 
+  // La page de la candidature part avec elle ; ses tâches restent, détachées.
   async removeApp(id) {
     save(APPS, load(APPS).filter((a) => a.id !== id));
+    const notes = load(NOTES);
+    const pages = new Set(notes.filter((n) => n.app_id === id).map((n) => n.id));
+    save(NOTES, notes.filter((n) => !pages.has(n.id)));
+    const tasks = load(TASKS);
+    for (const t of tasks) if (pages.has(t.note_id)) t.note_id = null;
+    save(TASKS, tasks);
   },
 
   // ----- Suivi du temps -----

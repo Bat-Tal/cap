@@ -18,6 +18,7 @@ const state = {
   events: [], // les rendez-vous de l'agenda
   notes: [],
   apps: [], // candidatures
+  appNotes: [], // la page de chaque candidature : une note comme les autres, mais absente de l'onglet Notes
   time: { projects: [], entries: [], billing: [] }, // suivi du temps
   archived: [], // pages supprimées, gardées dans la corbeille
   draft: { due: today(), domain: 'perso' },
@@ -25,7 +26,7 @@ const state = {
   editDomain: 'perso',
 };
 
-const noteOf = (task) => (task.note_id ? state.notes.find((n) => n.id === task.note_id) : null);
+const noteOf = (task) => (task.note_id ? [...state.notes, ...state.appNotes].find((n) => n.id === task.note_id) : null);
 
 // ---------- Une ligne de tâche (utilisée dans la to-do et dans les notes) ----------
 
@@ -405,7 +406,8 @@ function show(screen) {
   if (screen === 'login') return;
   remember(screen);
   for (const b of $('tabbar').children) {
-    b.classList.toggle('on', b.dataset.screen === (screen === 'note' ? 'notes' : screen));
+    // La page d'une candidature fait partie de l'onglet Candidatures.
+    b.classList.toggle('on', b.dataset.screen === (screen === 'note' ? (notes.inJobs() ? 'jobs' : 'notes') : screen));
   }
   renderScreen();
 }
@@ -558,6 +560,9 @@ function renderSearch() {
 async function refresh() {
   let all;
   [all, state.notes, state.archived, state.apps, state.time] = await Promise.all([store.list(), store.listNotes(), store.listArchived(), store.listApps(), store.listTime()]);
+  // Les pages des candidatures sont mises à part : elles n'apparaissent ni dans l'arbre des notes, ni dans les recherches.
+  state.appNotes = state.notes.filter((n) => n.app_id);
+  state.notes = state.notes.filter((n) => !n.app_id);
   // Un rendez-vous dont le jour est passé se range tout seul dans « Passés ».
   const gone = all.filter((x) => isEvent(x) && !x.done && x.due && x.due < today());
   if (gone.length) {
@@ -707,7 +712,7 @@ function suggestNote() {
 async function resolveNote() {
   const text = $('e-note').value.trim();
   if (!text) return null;
-  if (state.editNote && state.notes.some((n) => n.id === state.editNote)) return state.editNote;
+  if (state.editNote && [...state.notes, ...state.appNotes].some((n) => n.id === state.editNote)) return state.editNote;
   const same = noteNamed(text);
   if (same) return same.id;
   const close = noteMatches(text.toLowerCase())[0];
@@ -838,9 +843,9 @@ function setupSheet() {
 
 setupSearch();
 
-const notes = initNotes({ state, store, taskRow, refresh, show, toast });
+const notes = initNotes({ state, store, taskRow, refresh, show, toast, appHead: (note) => jobs.pageHead(note) });
 const settings = initSettings({ push, isLocal, toast });
-const jobs = initJobs({ state, store, refresh, toast, openNote: (id) => notes.open(id) });
+const jobs = initJobs({ state, store, refresh, toast, show, openNote: (id) => notes.open(id), currentNote: () => notes.current(), forgetNote: () => notes.forget() });
 const time = initTime({ state, store, refresh, toast });
 
 $('segments').addEventListener('click', (e) => {
@@ -909,6 +914,7 @@ function setupLogin() {
     await auth.signOut();
     state.tasks = [];
     state.notes = [];
+    state.appNotes = [];
     state.apps = [];
     state.time = { projects: [], entries: [], billing: [] };
     show('login');

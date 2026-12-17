@@ -59,8 +59,12 @@ export function renderLine(line, ctx) {
   if (todo) return h('div', { class: 'ln ln-task' }, ctx.task(todo[1]));
   const heading = line.match(/^(#{1,3})\s+(.+)/);
   if (heading) return h('h' + (heading[1].length + 1), { class: 'ln' }, inline(heading[2], ctx));
-  const bullet = line.match(/^\s*[-*•]\s+(.+)/);
-  if (bullet) return h('div', { class: 'ln ln-li' }, inline(bullet[1], ctx));
+  // Une puce en retrait (deux espaces par niveau, posés avec Tab) est décalée d'autant.
+  const bullet = line.match(/^(\s*)[-*•]\s+(.+)/);
+  if (bullet) {
+    const depth = Math.min(6, Math.floor(bullet[1].replace(/\t/g, '  ').length / 2));
+    return h('div', { class: 'ln ln-li', style: depth ? `margin-left:${depth * 22}px` : null }, inline(bullet[2], ctx));
+  }
   if (!line.trim()) return h('div', { class: 'ln ln-empty' });
   return h('div', { class: 'ln ln-p' }, inline(line, ctx));
 }

@@ -12,7 +12,7 @@ const RECENT_KEY = 'cap.notes.recent';
 const FAV_KEY = 'cap.notes.fav'; // ancien rangement des favorites, par appareil : repris une fois puis vidé
 const readIds = (key) => JSON.parse(localStorage.getItem(key) || '[]');
 
-export function initNotes({ state, store, taskRow, refresh, show, toast }) {
+export function initNotes({ state, store, taskRow, refresh, show, toast, appHead }) {
   let current = null; // id de la note ouverte
   let openedTitle = ''; // son titre à l'ouverture, pour répercuter un renommage dans les liens
   let timer = null;
@@ -34,7 +34,8 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
 
   const byTitle = (a, b) =>
     Number(!a.title) - Number(!b.title) || a.title.localeCompare(b.title, 'fr', { numeric: true });
-  const get = (id) => state.notes.find((n) => n.id === id) ?? null;
+  // La page d'une candidature s'ouvre comme une note, mais elle est rangée à part (state.appNotes).
+  const get = (id) => state.notes.find((n) => n.id === id) ?? state.appNotes.find((n) => n.id === id) ?? null;
   const exists = (id) => id && get(id);
   // Une note dont la page parente a disparu est traitée comme une note de premier niveau.
   const parentOf = (n) => (exists(n.parent_id) ? n.parent_id : null);
@@ -113,6 +114,7 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
 
   // Domaine d'une tâche créée dans une note : celui du dossier de premier niveau.
   function domainOf(note) {
+    if (note.app_id) return 'candidatures';
     const root = (ancestors(note)[0] ?? note).title.toLowerCase();
     if (root.startsWith('chômage') || root.startsWith('chomage')) return 'chomage';
     if (root.startsWith('micro')) return 'micro';
@@ -253,7 +255,7 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
     $('note-title').value = note.title;
     holder.value = note.body;
     $('note-saved').textContent = '';
-    localStorage.setItem(RECENT_KEY, JSON.stringify([id, ...readIds(RECENT_KEY).filter((x) => x !== id)].slice(0, 12)));
+    if (!note.app_id) localStorage.setItem(RECENT_KEY, JSON.stringify([id, ...readIds(RECENT_KEY).filter((x) => x !== id)].slice(0, 12)));
     show('note'); // redessine la page via renderTasks()
     $('note-main').scrollTop = 0;
     if (!note.title && !note.body) $('note-title').focus();
@@ -464,9 +466,11 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
       } else if (e.key === 'ArrowDown' && s === v.length && t === v.length && lineIdx < all.length - 1) {
         e.preventDefault();
         edit(lineIdx + 1, 0);
-      } else if (e.key === 'Tab' && /^\s*(?:[-*•]\s+)?\[[ xX]?\]/.test(v)) {
-        // Tab met une tâche en retrait (elle devient sous-tâche de celle du dessus), Maj+Tab la ressort.
+      } else if (e.key === 'Tab') {
+        // Tab ne quitte jamais le texte. Sur une puce ou une tâche, il met la ligne en retrait
+        // (une tâche devient sous-tâche de celle du dessus) ; Maj+Tab la ressort.
         e.preventDefault();
+        if (!/^\s*(?:[-*•]\s|\[[ xX]?\])/.test(v)) return;
         const cut = e.shiftKey ? Math.min(2, v.length - v.trimStart().length) : -2;
         me.value = cut < 0 ? '  ' + v : v.slice(cut);
         me.setSelectionRange(Math.max(0, s - cut), Math.max(0, s - cut));
@@ -487,15 +491,24 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
     if (!note) return;
     const path = ancestors(note);
 
+    // Page d'une candidature : l'en-tête de l'offre remplace le titre, et ce qui sert à ranger une note disparaît.
+    const job = !!note.app_id;
+    const home = job ? 'Candidatures' : 'Notes';
+    const descOpen = $('note-app').querySelector('details')?.open;
+    $('note-app').hidden = !job;
+    $('note-app').replaceChildren(job ? appHead(note) : '');
+    if (descOpen) $('note-app').querySelector('details')?.setAttribute('open', '');
+    for (const id of ['note-title', 'note-fav', 'note-delete', 'note-add-child', 'note-place']) $(id).hidden = job;
+
     $('note-fav').textContent = note.favorite ? '★' : '☆';
     $('note-fav').classList.toggle('on', !!note.favorite);
 
     // Fil d'Ariane
     $('note-crumbs').replaceChildren(
-      h('button', { onclick: () => go(null) }, 'Notes'),
+      h('button', { onclick: () => go(null) }, home),
       ...path.flatMap((p) => [h('span', {}, '›'), h('button', { onclick: () => go(p.id) }, name(p))]),
     );
-    $('note-back-label').textContent = path.length ? name(path[path.length - 1]) : 'Notes';
+    $('note-back-label').textContent = path.length ? name(path[path.length - 1]) : home;
 
     if (!dirty && document.activeElement !== $('note-title')) $('note-title').value = note.title;
     renderText(note);
@@ -515,7 +528,7 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
     );
 
     // Liens suggérés
-    const ideas = suggestions(note);
+    const ideas = job ? [] : suggestions(note);
     $('note-suggested-wrap').hidden = !ideas.length;
     $('note-suggested').replaceChildren(
       h('div', { class: 'card' }, ideas.map((s) =>
@@ -529,7 +542,7 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
     );
 
     // Rétroliens
-    const back = backlinks(note);
+    const back = job ? [] : backlinks(note);
     $('note-backlinks-wrap').hidden = !back.length;
     $('note-backlinks').replaceChildren(
       h('div', { class: 'card' }, back.map((b) =>
@@ -634,7 +647,7 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
       return toast("Impossible ici : ce texte est déjà dans un lien, ou à cheval sur une mise en forme.");
     }
     const target = byName(s.text);
-    if (!target) await store.addNote({ title: s.text, parent_id: note.id });
+    if (!target) await store.addNote({ title: s.text, parent_id: note.app_id ? null : note.id });
     const body = linked(note.body, start, end, target ? target.title.trim() : s.text);
     await store.updateNote(note.id, { body });
     holder.value = body;
@@ -652,8 +665,9 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
     if (!dirty || !current) return;
     dirty = false;
     const patch = { title: $('note-title').value.replace(/\s+/g, ' ').trim(), body: holder.value };
-    await store.updateNote(current, patch);
     const local = get(current);
+    if (local?.app_id) delete patch.title; // le titre d'une page de candidature est celui du poste
+    await store.updateNote(current, patch);
     if (local) Object.assign(local, patch);
     $('note-saved').textContent = 'Enregistré';
   }
@@ -675,7 +689,7 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
     const note = get(current);
     if (note) {
       const before = openedTitle.trim();
-      if (before && note.title && before.toLowerCase() !== note.title.toLowerCase()) {
+      if (!note.app_id && before && note.title && before.toLowerCase() !== note.title.toLowerCase()) {
         for (const other of state.notes) {
           if (other.id === note.id || !linkedTitles(other.body).includes(before.toLowerCase())) continue;
           const body = other.body.replace(LINK_RE, (all, title, alias) =>
@@ -685,7 +699,7 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
           await store.updateNote(other.id, { body });
         }
       }
-      const empty = !note.title && !note.body.trim() && !tasksOf(note.id).length && !childrenOf(note.id).length;
+      const empty = !note.app_id && !note.title && !note.body.trim() && !tasksOf(note.id).length && !childrenOf(note.id).length;
       if (empty) await store.removeNote(note.id);
     }
     current = null;
@@ -701,10 +715,23 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
 
   // Va vers une autre note (ou vers la liste si id est vide).
   async function go(id) {
+    const back = inJobs() ? 'jobs' : 'notes';
     await close();
     await refresh();
     if (id && get(id)) open(id);
-    else show('notes');
+    else show(back);
+  }
+
+  // La note ouverte est-elle la page d'une candidature ?
+  const inJobs = () => !!get(current)?.app_id;
+
+  // Oublie la note ouverte sans rien enregistrer (elle vient d'être supprimée avec sa candidature).
+  function forget() {
+    clearTimeout(timer);
+    dirty = false;
+    quitEditor();
+    current = null;
+    hideSuggest();
   }
 
   // Tap sur un [[lien]] : ouvre la note, ou la crée à côté de la note courante si elle n'existe pas.
@@ -852,7 +879,7 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
     const input = $('note-add-input');
     const title = input.value.trim();
     if (!title || !current) return;
-    await store.add({ title, note_id: current, domain: 'perso', due: null });
+    await store.add({ title, note_id: current, domain: get(current)?.app_id ? 'candidatures' : 'perso', due: null });
     input.value = '';
     await refresh();
     input.focus();
@@ -875,5 +902,5 @@ export function initNotes({ state, store, taskRow, refresh, show, toast }) {
     return { favs, recents };
   }
 
-  return { renderList, renderTasks, open, leave, home, current: () => current };
+  return { renderList, renderTasks, open, leave, home, forget, inJobs, current: () => current };
 }

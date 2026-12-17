@@ -189,6 +189,7 @@
     </header>
     <main id="note-main">
       <nav id="note-crumbs" class="crumbs" aria-label="Emplacement"></nav>
+      <div id="note-app" class="job-head" hidden></div>
       <textarea id="note-title" class="note-title" rows="1" placeholder="Titre" aria-label="Titre de la note"></textarea>
       <div id="note-view" class="note-view"></div>
       <textarea id="note-body" hidden aria-hidden="true" tabindex="-1"></textarea>
@@ -217,7 +218,7 @@
         <div id="note-suggested"></div>
       </div>
 
-      <label class="field place">
+      <label class="field place" id="note-place">
         <span>Rangée dans</span>
         <select id="note-parent"></select>
       </label>
@@ -381,10 +382,6 @@
           <div class="chips" id="a-closed"></div>
         </div>
       </div>
-      <label class="field">
-        <span>Notes</span>
-        <textarea id="a-notes" rows="3" placeholder="Contact, date d'envoi, impressions…"></textarea>
-      </label>
       <div class="sheet-actions">
         <button type="button" id="a-delete" class="danger">Supprimer</button>
         <span class="spacer"></span>

@@ -1,5 +1,6 @@
 // Candidatures : chaque offre avance sur une barre de progression, de « repérée » à « proposition ».
 // Les offres repérées par l'agent de veille arrivent dans « À trier » ; on les retient ou on les écarte.
+// Chaque candidature a sa page : l'offre en en-tête, puis un texte libre comme dans une note (tâches comprises).
 
 import { $, h, NOTE_SVG } from './ui.js';
 import { today, addDays, diffDays, toISO } from './dates.js';
@@ -23,7 +24,7 @@ const SEARCH_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden=
 // Sans accents ni majuscules : « hermes » trouve « Hermès ».
 const plain = (s) => (s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
-export function initJobs({ state, store, refresh, toast, openNote }) {
+export function initJobs({ state, store, refresh, toast, show, openNote, currentNote, forgetNote }) {
   let editing = null; // candidature ouverte dans la fiche (null : nouvelle)
   let editStage = 'kept';
   let editClosed = '';
@@ -35,6 +36,31 @@ export function initJobs({ state, store, refresh, toast, openNote }) {
     const n = daysIn(app);
     return n <= 0 ? "aujourd'hui" : n === 1 ? 'hier' : `depuis ${n} jours`;
   };
+  // ----- La page d'une candidature -----
+  // Une note rattachée à l'offre. Elle est créée à la première ouverture, avec les anciennes notes de la fiche.
+
+  const pageOf = (app) => state.appNotes.find((n) => n.app_id === app.id) ?? null;
+
+  async function ensurePage(app) {
+    return pageOf(app) ?? store.addNote({ title: app.title, body: app.notes ?? '', app_id: app.id });
+  }
+
+  async function openPage(app) {
+    let page = pageOf(app);
+    if (!page) {
+      page = await ensurePage(app);
+      await refresh();
+    }
+    openNote(page.id);
+  }
+
+  // Sur la carte : ce qu'il reste à faire dans la page.
+  const todoBadge = (app) => {
+    const page = pageOf(app);
+    const left = page ? state.tasks.filter((t) => t.note_id === page.id && !t.done).length : 0;
+    return left > 0 && h('span', { class: 'job-todo' }, `☑ ${left} à faire`);
+  };
+
   const toFollowUp = (app) => !app.closed && ['sent', 'followup'].includes(app.stage) && daysIn(app) >= FOLLOWUP_DAYS;
 
   // ----- Changer d'étape -----
@@ -56,6 +82,7 @@ export function initJobs({ state, store, refresh, toast, openNote }) {
       await store.add({
         title: `Relancer ${app.company || app.title}`,
         domain: 'candidatures',
+        note_id: (await ensurePage(app)).id, // la relance se retrouve aussi dans la page de la candidature
         due: addDays(today(), FOLLOWUP_DAYS),
         notes: [app.title, app.url].filter(Boolean).join('\n'),
       });
@@ -112,11 +139,11 @@ export function initJobs({ state, store, refresh, toast, openNote }) {
 
   // Une offre à trier : deux boutons, on la suit ou on l'écarte.
   function spottedCard(app) {
-    return h('div', { class: 'job card', role: 'button', tabindex: '0', onclick: () => openSheet(app) },
+    return h('div', { class: 'job card', role: 'button', tabindex: '0', onclick: () => openPage(app) },
       h('span', { class: 'job-title' }, app.title),
       metaLine(app),
       app.why && h('p', { class: 'job-why' }, app.why),
-      h('div', { class: 'job-row' }, referral(app), link(app), app.description && h('span', { class: 'job-has-desc' }, '📄 Annonce copiée'), ficheLink(app)),
+      h('div', { class: 'job-row' }, referral(app), link(app), app.description && h('span', { class: 'job-has-desc' }, '📄 Annonce copiée'), ficheLink(app), todoBadge(app)),
       h('div', { class: 'job-actions' },
         h('button', { type: 'button', class: 'job-btn drop', onclick: (e) => { e.stopPropagation(); close(app, 'dropped'); } }, 'Pas pour moi'),
         h('button', { type: 'button', class: 'job-btn keep', onclick: (e) => { e.stopPropagation(); setStage(app, 'kept', e.currentTarget); } }, '👍 Je la suis')),
@@ -127,7 +154,7 @@ export function initJobs({ state, store, refresh, toast, openNote }) {
     const at = stageIndex(app);
     const next = STAGES[at + 1];
     const late = toFollowUp(app);
-    return h('div', { class: 'job card' + (app.stage === 'offer' ? ' won' : ''), role: 'button', tabindex: '0', onclick: () => openSheet(app) },
+    return h('div', { class: 'job card' + (app.stage === 'offer' ? ' won' : ''), role: 'button', tabindex: '0', onclick: () => openPage(app) },
       h('span', { class: 'job-title' }, app.title),
       metaLine(app),
       progress(app),
@@ -135,7 +162,7 @@ export function initJobs({ state, store, refresh, toast, openNote }) {
         h('strong', {}, STAGES[at].label),
         h('span', { class: late ? 'late' : '' }, late ? `sans nouvelle ${since(app)}` : since(app)),
         h('span', { class: 'job-count' }, `${at + 1}/${STAGES.length}`)),
-      h('div', { class: 'job-row' }, referral(app), link(app), ficheLink(app)),
+      h('div', { class: 'job-row' }, referral(app), link(app), ficheLink(app), todoBadge(app)),
       next && h('div', { class: 'job-actions' },
         h('button', { type: 'button', class: 'job-btn drop', onclick: (e) => { e.stopPropagation(); close(app, at >= 3 ? 'refused' : 'dropped'); } }, at >= 3 ? 'Refus reçu' : 'Abandonner'),
         h('button', { type: 'button', class: 'job-btn keep', onclick: (e) => { e.stopPropagation(); setStage(app, next.id, e.currentTarget); } }, '→ ' + next.done)),
@@ -143,7 +170,7 @@ export function initJobs({ state, store, refresh, toast, openNote }) {
   }
 
   function closedRow(app) {
-    return h('button', { type: 'button', class: 'job-closed', onclick: () => openSheet(app) },
+    return h('button', { type: 'button', class: 'job-closed', onclick: () => openPage(app) },
       h('span', { class: 'found-text' },
         h('strong', {}, app.title),
         h('small', {}, [app.company, app.referral && '🤝 Cooptation', CLOSED[app.closed], `étape « ${STAGES[stageIndex(app)].label} »`].filter(Boolean).join(' · '))));
@@ -213,7 +240,42 @@ export function initJobs({ state, store, refresh, toast, openNote }) {
     ].filter(Boolean).join(' · ');
   }
 
-  // ----- Fiche d'une candidature -----
+  // L'en-tête de la page : tout ce qu'on sait de l'offre, la barre d'étapes et le prochain geste.
+  function pageHead(note) {
+    const app = (state.apps ?? []).find((a) => a.id === note.app_id);
+    if (!app) return h('p', { class: 'hint' }, "Cette candidature n'existe plus.");
+    const at = stageIndex(app);
+    const next = STAGES[at + 1];
+    const late = toFollowUp(app);
+    return h('div', { class: 'job card' + (app.stage === 'offer' && !app.closed ? ' won' : '') + (app.closed ? ' shut' : '') },
+      h('div', { class: 'job-head-top' },
+        h('h1', { class: 'job-head-title' }, app.title),
+        h('button', { type: 'button', class: 'chip', onclick: () => openSheet(app) }, '✏️ Modifier')),
+      metaLine(app),
+      progress(app),
+      h('div', { class: 'job-stage' },
+        h('strong', {}, app.closed ? CLOSED[app.closed] : STAGES[at].label),
+        h('span', { class: late ? 'late' : '' }, app.closed ? `à l'étape « ${STAGES[at].label} », ${since(app)}` : late ? `sans nouvelle ${since(app)}` : since(app)),
+        h('span', { class: 'job-count' }, `${at + 1}/${STAGES.length}`)),
+      app.why && h('p', { class: 'job-why' }, app.why),
+      h('div', { class: 'job-row' }, referral(app), link(app), ficheLink(app)),
+      app.description && h('details', { class: 'job-desc filled' },
+        h('summary', {}, 'Annonce complète'),
+        h('div', { class: 'job-desc-text' }, app.description)),
+      app.closed
+        ? h('div', { class: 'job-actions' },
+            h('button', { type: 'button', class: 'job-btn drop', onclick: (e) => setStage(app, app.stage, e.currentTarget) }, 'Rouvrir'))
+        : app.stage === 'spotted'
+          ? h('div', { class: 'job-actions' },
+              h('button', { type: 'button', class: 'job-btn drop', onclick: () => close(app, 'dropped') }, 'Pas pour moi'),
+              h('button', { type: 'button', class: 'job-btn keep', onclick: (e) => setStage(app, 'kept', e.currentTarget) }, '👍 Je la suis'))
+          : next && h('div', { class: 'job-actions' },
+              h('button', { type: 'button', class: 'job-btn drop', onclick: () => close(app, at >= 3 ? 'refused' : 'dropped') }, at >= 3 ? 'Refus reçu' : 'Abandonner'),
+              h('button', { type: 'button', class: 'job-btn keep', onclick: (e) => setStage(app, next.id, e.currentTarget) }, '→ ' + next.done)),
+    );
+  }
+
+  // ----- Fiche d'une candidature : les informations de l'offre -----
 
   function renderSheetChips() {
     $('a-stage').replaceChildren(...STAGES.map((s) => h('button', {
@@ -236,7 +298,6 @@ export function initJobs({ state, store, refresh, toast, openNote }) {
     $('a-location').value = app.location ?? '';
     $('a-salary').value = app.salary ?? '';
     $('a-url').value = app.url ?? '';
-    $('a-notes').value = app.notes ?? '';
     $('a-referral').checked = !!app.referral;
     $('a-why').textContent = app.why ?? '';
     $('a-why-field').hidden = !app.why;
@@ -280,8 +341,14 @@ export function initJobs({ state, store, refresh, toast, openNote }) {
 
     $('a-delete').addEventListener('click', async () => {
       if (!confirm('Supprimer cette candidature ?')) return;
+      const page = pageOf({ id: editing });
       await store.removeApp(editing);
       sheet.close();
+      // Supprimée depuis sa page : on revient à la liste.
+      if (page && state.screen === 'note' && currentNote() === page.id) {
+        forgetNote();
+        show('jobs');
+      }
       await refresh();
     });
 
@@ -295,7 +362,6 @@ export function initJobs({ state, store, refresh, toast, openNote }) {
         location: $('a-location').value.trim(),
         salary: $('a-salary').value.trim(),
         url: $('a-url').value.trim() || null,
-        notes: $('a-notes').value.trim(),
         note_id: $('a-fiche').value || null,
       };
       // Le texte de l'annonce ne part que s'il a changé.
@@ -316,6 +382,9 @@ export function initJobs({ state, store, refresh, toast, openNote }) {
       if (before && before.stage !== editStage) fields.stage = editStage;
       if (before && (before.closed ?? '') !== editClosed) fields.closed = editClosed || null;
       await store.updateApp(editing, fields);
+      // La page porte le nom du poste.
+      const page = pageOf({ id: editing });
+      if (page && page.title !== title) await store.updateNote(page.id, { title });
       sheet.close();
       await refresh();
     });
@@ -338,7 +407,7 @@ export function initJobs({ state, store, refresh, toast, openNote }) {
           ...here.slice(0, MAX).map((a) => h('button', {
             type: 'button', title: `${name(a)} : ${a.title}`, 'aria-label': `${name(a)}, étape ${s.label}`,
             class: 'jw-pawn' + (toFollowUp(a) ? ' late' : '') + (a.referral ? ' referral' : '') + (s.id === 'offer' ? ' won' : ''),
-            onclick: () => openSheet(a),
+            onclick: () => openPage(a),
           }, name(a).trim().charAt(0).toUpperCase())),
           here.length > MAX && h('span', { class: 'jw-pawn count' }, `+${here.length - MAX}`),
         ];
@@ -354,7 +423,7 @@ export function initJobs({ state, store, refresh, toast, openNote }) {
     const oldest = (a, b) => (a.stage_at ?? '').localeCompare(b.stage_at ?? '');
     const at = (id) => open.filter((a) => a.stage === id).sort(oldest);
     const move = (app, stage, text) => ({ text, run: (e) => setStage(app, stage, e.currentTarget) });
-    const see = (app) => ({ text: 'Voir', run: () => openSheet(app) });
+    const see = (app) => ({ text: 'Voir', run: () => openPage(app) });
     const list = [];
     for (const a of open.filter(toFollowUp).sort(oldest)) {
       list.push({ icon: '🔔', late: true, title: `Relancer ${name(a)}`, sub: `sans nouvelle ${since(a)}`, app: a,
@@ -381,7 +450,7 @@ export function initJobs({ state, store, refresh, toast, openNote }) {
       open.length ? track(open) : h('p', { class: 'hint' }, 'Aucune candidature en cours.'),
       actions.slice(0, SHOWN).map((x) => h('div', { class: 'jw-action' + (x.late ? ' late' : '') },
         h('span', { class: 'jw-ico' }, x.icon),
-        h('button', { type: 'button', class: 'jw-text', onclick: () => (x.app ? openSheet(x.app) : goJobs()) },
+        h('button', { type: 'button', class: 'jw-text', onclick: () => (x.app ? openPage(x.app) : goJobs()) },
           h('strong', {}, x.title), h('small', {}, x.sub)),
         h('button', { type: 'button', class: 'jw-btn', onclick: x.btn.run }, x.btn.text))),
       actions.length > SHOWN && h('button', { class: 'widget-more', onclick: goJobs }, actions.length - SHOWN === 1 ? '+ 1 autre action' : `+ ${actions.length - SHOWN} autres actions`),
@@ -390,5 +459,5 @@ export function initJobs({ state, store, refresh, toast, openNote }) {
   }
 
   setup();
-  return { render, homeWidget };
+  return { render, homeWidget, pageHead };
 }

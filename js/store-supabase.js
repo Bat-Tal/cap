@@ -172,10 +172,12 @@ export const remote = {
     return notes;
   },
 
-  async addNote({ title = '', body = '', parent_id = null } = {}) {
+  async addNote({ title = '', body = '', parent_id = null, app_id = null } = {}) {
     const row = { id: crypto.randomUUID(), title, body };
     if (parent_id) row.parent_id = parent_id;
-    const note = { ...row, parent_id, created_at: now(), updated_at: now() };
+    // La page d'une candidature : une note rattachée à l'offre, absente de l'onglet Notes.
+    if (app_id) row.app_id = app_id;
+    const note = { ...row, parent_id, app_id, created_at: now(), updated_at: now() };
     notes = [...notes, note];
     send(() => sb.from('notes').insert(row));
     return note;
@@ -247,8 +249,12 @@ export const remote = {
     return app;
   },
 
+  // La page de la candidature part avec elle (la base la supprime) ; ses tâches restent, détachées.
   async removeApp(id) {
     apps = apps.filter((a) => a.id !== id);
+    const pages = new Set(notes.filter((n) => n.app_id === id).map((n) => n.id));
+    notes = notes.filter((n) => !pages.has(n.id));
+    for (const t of tasks) if (pages.has(t.note_id)) t.note_id = null;
     send(() => sb.from('applications').delete().eq('id', id));
   },
 

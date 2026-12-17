@@ -848,3 +848,14 @@ button.jw-pawn:hover { transform: scale(1.18) translateY(-2px); }
   font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; white-space: nowrap;
   color: #1f9d6b; background: color-mix(in srgb, #1f9d6b 14%, transparent);
 }
+
+/* ---------- Page d'une candidature : l'offre en en-tête, puis le texte libre ---------- */
+#screen-note [hidden] { display: none !important; }
+.job-head { margin: 4px 0 14px; }
+.job-head .job { cursor: default; }
+.job-head-top { display: flex; align-items: flex-start; gap: 10px; }
+.job-head-title { flex: 1; min-width: 0; margin: 0; font-size: 24px; line-height: 1.2; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.job-head-top .chip { flex: none; }
+.job-head .shut .job-stage strong { color: var(--muted); }
+.job-desc-text { padding: 4px 14px 14px; font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow-y: auto; }
+.job-todo { font-size: 13px; font-weight: 600; color: var(--d-candidatures); }

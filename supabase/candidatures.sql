@@ -51,3 +51,10 @@ begin
   alter publication supabase_realtime add table public.applications;
 exception when duplicate_object then null;
 end $$;
+
+-- La page d'une candidature : une note rattachée à l'offre, où l'on écrit librement (texte, tâches, liens).
+-- Elle n'apparaît pas dans l'onglet Notes et disparaît avec la candidature ; ses tâches restent, détachées.
+alter table public.notes
+  add column if not exists app_id uuid references public.applications (id) on delete cascade;
+
+create unique index if not exists notes_app on public.notes (app_id) where app_id is not null;
