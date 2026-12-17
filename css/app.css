@@ -859,3 +859,11 @@ button.jw-pawn:hover { transform: scale(1.18) translateY(-2px); }
 .job-head .shut .job-stage strong { color: var(--muted); }
 .job-desc-text { padding: 4px 14px 14px; font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow-y: auto; }
 .job-todo { font-size: 13px; font-weight: 600; color: var(--d-candidatures); }
+
+/* Candidatures : une section repliable par statut */
+details.job-group { margin-top: 14px; }
+details.job-group:first-child { margin-top: 0; }
+details.job-group summary { margin-bottom: 8px; }
+details.job-group:not([open]) summary { margin-bottom: 0; }
+.job-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--d-candidatures); margin-right: 8px; flex: none; display: inline-block; }
+.job-dot.won { background: #1f9d6b; }

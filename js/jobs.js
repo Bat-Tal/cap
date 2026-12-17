@@ -29,6 +29,9 @@ export function initJobs({ state, store, refresh, toast, show, openNote, current
   let editStage = 'kept';
   let editClosed = '';
   let query = ''; // recherche dans le poste et l'entreprise
+  // Sections repliées de la liste (une par statut). Les candidatures closes sont repliées au départ.
+  const FOLD_KEY = 'cap.jobs.folded';
+  const folded = new Set(JSON.parse(localStorage.getItem(FOLD_KEY) || '["closed"]'));
 
   const fiche = (app) => (app.note_id ? state.notes.find((n) => n.id === app.note_id) : null);
   const daysIn = (app) => diffDays(today(), toISO(new Date(app.stage_at ?? app.created_at)));
@@ -204,14 +207,22 @@ export function initJobs({ state, store, refresh, toast, show, openNote, current
       .sort((a, b) => stageIndex(b) - stageIndex(a) || (a.stage_at ?? '').localeCompare(b.stage_at ?? ''));
     const closed = apps.filter((a) => a.closed).sort((a, b) => (b.stage_at ?? '').localeCompare(a.stage_at ?? ''));
 
+    // Une section repliable par statut : « À trier » d'abord, puis de l'étape la plus avancée à la moins avancée.
+    // Les sections repliées le restent d'une visite à l'autre ; pendant une recherche, tout est déplié.
+    const section = (id, label, list, body, dot) => h('details', {
+      class: 'done-group job-group', open: words.length ? true : !folded.has(id),
+      ontoggle: (e) => {
+        if (words.length) return;
+        e.currentTarget.open ? folded.delete(id) : folded.add(id);
+        localStorage.setItem(FOLD_KEY, JSON.stringify([...folded]));
+      },
+    }, h('summary', {}, dot && h('i', { class: 'job-dot' + (id === 'offer' ? ' won' : '') }), `${label} (${list.length})`), body);
+
     const nodes = [];
-    if (spotted.length) {
-      nodes.push(h('div', { class: 'group-title' }, `À trier (${spotted.length})`));
-      nodes.push(h('div', { class: 'jobs-list' }, spotted.map(spottedCard)));
-    }
-    if (active.length) {
-      nodes.push(h('div', { class: 'group-title' }, `En cours (${active.length})`));
-      nodes.push(h('div', { class: 'jobs-list' }, active.map(activeCard)));
+    if (spotted.length) nodes.push(section('spotted', 'À trier', spotted, h('div', { class: 'jobs-list' }, spotted.map(spottedCard))));
+    for (const s of STAGES.slice(1).reverse()) {
+      const here = active.filter((a) => a.stage === s.id);
+      if (here.length) nodes.push(section(s.id, s.label, here, h('div', { class: 'jobs-list' }, here.map(activeCard)), true));
     }
     if (words.length && !apps.length) {
       nodes.push(h('div', { class: 'empty' }, h('span', { class: 'big' }, '🔍'),
@@ -222,15 +233,8 @@ export function initJobs({ state, store, refresh, toast, show, openNote, current
         h('strong', {}, 'Aucune candidature en cours'),
         "Les offres repérées par ta veille arriveront ici. Tu peux aussi en ajouter une avec le bouton +."));
     }
-    if (closed.length) {
-      nodes.push(h('details', { class: 'done-group' },
-        h('summary', {}, `Closes (${closed.length})`),
-        h('div', { class: 'card' }, closed.map(closedRow))));
-    }
-    const wasOpen = $('jobs').querySelector('details.done-group')?.open;
+    if (closed.length) nodes.push(section('closed', 'Closes', closed, h('div', { class: 'card' }, closed.map(closedRow))));
     $('jobs').replaceChildren(...nodes);
-    // Pendant une recherche, les candidatures closes trouvées sont montrées d'office.
-    if (wasOpen || words.length) $('jobs').querySelector('details.done-group')?.setAttribute('open', '');
 
     const late = active.filter(toFollowUp).length;
     $('jobs-sub').textContent = [
