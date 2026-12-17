@@ -71,6 +71,9 @@ async function toggleSub(task, index, btn) {
 function taskRow(task, { showDate = true, showNote = true, stay = false, inline = false } = {}) {
   const late = !task.done && task.due && task.due < today();
   const note = showNote ? noteOf(task) : null;
+  // Page d'une candidature : le lien dit aussi chez qui.
+  const job = note?.app_id ? state.apps.find((a) => a.id === note.app_id) : null;
+  const noteLabel = job ? [job.title, job.company].filter(Boolean).join(' · ') : note?.title || 'Sans titre';
   // Dans le détail d'une tâche, une ligne « [ ] … » est une sous-tâche à cocher ; le reste est du texte.
   const lines = (task.notes ?? '').split('\n');
   const subs = lines.map((l, i) => {
@@ -133,7 +136,7 @@ function taskRow(task, { showDate = true, showNote = true, stay = false, inline 
       note && h('button', {
         class: 'note-link', type: 'button',
         onclick: (e) => { e.stopPropagation(); notes.open(note.id); },
-      }, h('span', { html: NOTE_SVG }), note.title || 'Sans titre'),
+      }, h('span', { html: NOTE_SVG }), noteLabel),
     ),
   );
 }
@@ -679,6 +682,15 @@ const noteMatches = (q) => state.notes
   .sort((a, b) => Number(!a.title.toLowerCase().startsWith(q)) - Number(!b.title.toLowerCase().startsWith(q))
     || a.title.localeCompare(b.title, 'fr', { numeric: true }))
   .slice(0, 6);
+// Les candidatures en cours se proposent aussi : la tâche est alors liée à la page de l'offre.
+const appLabel = (a) => [a.title, a.company].filter(Boolean).join(' · ');
+const appMatches = (q) => {
+  const words = q.split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  return state.apps
+    .filter((a) => !a.closed && words.every((w) => appLabel(a).toLowerCase().includes(w)))
+    .slice(0, 4);
+};
 const noteNamed = (text) => state.notes.find((n) => n.title.trim().toLowerCase() === text.trim().toLowerCase());
 
 // Le champ prend la couleur des pages quand il désigne une page existante,
@@ -686,7 +698,7 @@ const noteNamed = (text) => state.notes.find((n) => n.title.trim().toLowerCase()
 function paintNote() {
   const input = $('e-note');
   const text = input.value.trim();
-  const page = !!text && (!!state.editNote || !!noteNamed(text));
+  const page = !!text && (!!state.editNote || !!state.editApp || !!noteNamed(text));
   const ghost = !!text && !page && (state.editNoteCreate || !noteMatches(text.toLowerCase()).length);
   input.classList.toggle('is-page', page);
   input.classList.toggle('is-ghost', ghost);
@@ -697,11 +709,20 @@ function suggestNote() {
   const box = $('e-note-suggest');
   const text = input.value.trim();
   state.editNote = null;
+  state.editApp = null;
   state.editNoteCreate = false;
   const pick = (label, cls, fn) => h('button', { type: 'button', class: 'chip' + cls, onclick: () => { fn(); box.hidden = true; paintNote(); } },
     cls.includes('page') && h('span', { class: 'wl-icon', html: NOTE_SVG }), label);
   const chips = noteMatches(text.toLowerCase()).map((n) =>
     pick(n.title, ' page', () => { input.value = n.title; state.editNote = n.id; }));
+  for (const a of appMatches(text.toLowerCase())) {
+    chips.push(pick('💼 ' + appLabel(a), ' job', () => {
+      input.value = appLabel(a);
+      state.editApp = a.id;
+      state.editDomain = 'candidatures';
+      renderSheetDomains();
+    }));
+  }
   if (text && !noteNamed(text)) chips.push(pick(`+ Créer « ${text} »`, ' create', () => { state.editNoteCreate = true; }));
   box.replaceChildren(...chips);
   box.hidden = !chips.length;
@@ -713,6 +734,9 @@ function suggestNote() {
 async function resolveNote() {
   const text = $('e-note').value.trim();
   if (!text) return null;
+  // Une candidature choisie : sa page est créée au besoin, comme à sa première ouverture.
+  const app = state.editApp && state.apps.find((a) => a.id === state.editApp);
+  if (app) return (await jobs.ensurePage(app)).id;
   if (state.editNote && [...state.notes, ...state.appNotes].some((n) => n.id === state.editNote)) return state.editNote;
   const same = noteNamed(text);
   if (same) return same.id;
@@ -758,6 +782,7 @@ function openSheet(task) {
   renderSheetStatus();
   const linkedNote = noteOf(task);
   state.editNote = linkedNote?.id ?? null;
+  state.editApp = null;
   $('e-note').value = linkedNote ? linkedNote.title || 'Sans titre' : '';
   $('e-note-suggest').hidden = true;
   state.editNoteCreate = false;
