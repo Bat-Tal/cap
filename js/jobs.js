@@ -142,7 +142,8 @@ export function initJobs({ state, store, refresh, toast, show, openNote, current
         class: 'step' + (i < at ? ' past' : '') + (i === at ? ' now' : ''),
         'data-tip': tip(s, i), 'aria-label': tip(s, i),
         disabled: i === 0,
-        onclick: (e) => { e.stopPropagation(); setStage(app, s.id, e.currentTarget); },
+        // Seule la pastille réagit (ou le clavier) : un clic sur le trait entre deux étapes ne change rien.
+        onclick: (e) => { if (e.detail !== 0 && e.target.tagName !== 'I') return; e.stopPropagation(); setStage(app, s.id, e.currentTarget); },
       }, h('i', {}))));
   }
 

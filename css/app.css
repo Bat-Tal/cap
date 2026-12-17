@@ -699,7 +699,8 @@ main[hidden] { display: none; }
 
 /* Une pastille par étape, reliées par un trait qui se remplit. */
 .steps { display: flex; align-items: center; margin: 4px 0 0; }
-.step { flex: 1; height: 28px; display: flex; align-items: center; position: relative; }
+.step { flex: 1; height: 28px; display: flex; align-items: center; position: relative; cursor: default; }
+.step:not(:disabled) i { cursor: pointer; }
 .step:first-child { flex: 0 0 16px; }
 .step::before { content: ""; flex: 1; height: 4px; background: var(--line); transition: background .3s; }
 .step:first-child::before { display: none; }
@@ -710,7 +711,7 @@ main[hidden] { display: none; }
 .step.past::before, .step.now::before { background: var(--d-candidatures); }
 .step.past i { background: var(--d-candidatures); border-color: var(--d-candidatures); }
 .step.now i { border-color: var(--d-candidatures); transform: scale(1.35); box-shadow: 0 0 0 4px color-mix(in srgb, var(--d-candidatures) 22%, transparent); }
-.step:not(:disabled):hover i { transform: scale(1.35); }
+.step:not(:disabled):has(i:hover) i { transform: scale(1.35); }
 .step:disabled { opacity: 1; cursor: default; }
 /* Au survol d'une pastille : l'étape et le jour où elle a été franchie. */
 .step::after {
@@ -722,9 +723,12 @@ main[hidden] { display: none; }
 }
 .step:first-child::after { right: auto; left: 0; transform: translateY(4px); }
 .step:last-child::after { right: 0; transform: translateY(4px); }
+/* L'info-bulle ne répond qu'à la pastille (avec un léger débord autour), pas au trait entre deux étapes. */
+.step i { position: relative; z-index: 1; }
+.step i::before { content: ""; position: absolute; inset: -9px; border-radius: 50%; }
 @media (hover: hover) {
-  .step:hover::after { opacity: 1; transform: translateX(50%); }
-  .step:first-child:hover::after, .step:last-child:hover::after { transform: none; }
+  .step:has(i:hover)::after { opacity: 1; transform: translateX(50%); }
+  .step:first-child:has(i:hover)::after, .step:last-child:has(i:hover)::after { transform: none; }
 }
 .step:focus-visible::after { opacity: 1; }
 .job-stage { display: flex; align-items: baseline; gap: 8px; font-size: 14px; color: var(--muted); }
