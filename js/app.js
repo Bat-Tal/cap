@@ -2,7 +2,7 @@ import { store, auth, push, isLocal, DOMAINS } from './store.js';
 import { today, addDays, diffDays, fromISO, label, longLabel, shift, timeOf, at } from './dates.js';
 import { initSettings } from './settings.js';
 import { TASK_RE } from './render.js';
-import { confetti, party, streak, doneDay, winLine } from './fun.js';
+import { confetti, party, surprise, streak, doneDay, winLine } from './fun.js';
 import { $, h, CHECK_SVG, HOURGLASS_SVG, NOTE_SVG } from './ui.js';
 import { initNotes } from './notes.js';
 import { initJobs } from './jobs.js';
@@ -598,7 +598,8 @@ async function toggle(task, btn, stay = false) {
     await new Promise((ok) => setTimeout(ok, stay ? 350 : 650));
   }
   await refresh();
-  if (finishing && before > 0 && leftToday() === 0) party();
+  // Journée bouclée : la gerbe habituelle, ou de temps en temps une surprise.
+  if (finishing && before > 0 && leftToday() === 0 && !surprise(state.tasks)) party();
 }
 
 // ---------- Ajout rapide ----------
