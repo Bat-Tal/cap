@@ -712,6 +712,21 @@ main[hidden] { display: none; }
 .step.now i { border-color: var(--d-candidatures); transform: scale(1.35); box-shadow: 0 0 0 4px color-mix(in srgb, var(--d-candidatures) 22%, transparent); }
 .step:not(:disabled):hover i { transform: scale(1.35); }
 .step:disabled { opacity: 1; cursor: default; }
+/* Au survol d'une pastille : l'étape et le jour où elle a été franchie. */
+.step::after {
+  content: attr(data-tip); position: absolute; bottom: calc(100% + 4px); right: 8px; transform: translateX(50%) translateY(4px);
+  padding: 6px 10px; border-radius: 8px; white-space: nowrap; pointer-events: none; z-index: 6;
+  font-size: 12px; font-weight: 600; line-height: 1.2;
+  background: var(--text); color: var(--bg); box-shadow: 0 4px 14px rgba(0, 0, 0, .22);
+  opacity: 0; transition: opacity .12s, transform .12s;
+}
+.step:first-child::after { right: auto; left: 0; transform: translateY(4px); }
+.step:last-child::after { right: 0; transform: translateY(4px); }
+@media (hover: hover) {
+  .step:hover::after { opacity: 1; transform: translateX(50%); }
+  .step:first-child:hover::after, .step:last-child:hover::after { transform: none; }
+}
+.step:focus-visible::after { opacity: 1; }
 .job-stage { display: flex; align-items: baseline; gap: 8px; font-size: 14px; color: var(--muted); }
 .job-stage strong { color: var(--d-candidatures); font-size: 15px; }
 .job-stage .late { color: var(--late); font-weight: 600; }

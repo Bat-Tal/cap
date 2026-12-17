@@ -3,7 +3,7 @@
 // Chaque candidature a sa page : l'offre en en-tête, puis un texte libre comme dans une note (tâches comprises).
 
 import { $, h, NOTE_SVG } from './ui.js';
-import { today, addDays, diffDays, toISO } from './dates.js';
+import { today, addDays, diffDays, toISO, label } from './dates.js';
 import { confetti, party } from './fun.js';
 
 // Les étapes, dans l'ordre. « done » : le texte du bouton qui fait passer à cette étape.
@@ -128,13 +128,19 @@ export function initJobs({ state, store, refresh, toast, show, openNote, current
   };
 
   // La barre : une pastille par étape. Un clic sur une pastille place la candidature à cette étape.
+  // Au survol d'une pastille : le nom de l'étape et le jour où elle a été franchie.
   function progress(app) {
     const at = stageIndex(app);
+    const tip = (s, i) => {
+      if (i > at) return s.label;
+      const when = app.stage_dates?.[s.id];
+      return `${s.label} · ${when ? label(toISO(new Date(when))).toLowerCase() : 'date non notée'}`;
+    };
     return h('div', { class: 'steps', role: 'group', 'aria-label': `Étape ${at + 1} sur ${STAGES.length} : ${STAGES[at].label}` },
       STAGES.map((s, i) => h('button', {
         type: 'button',
         class: 'step' + (i < at ? ' past' : '') + (i === at ? ' now' : ''),
-        title: s.label, 'aria-label': s.label,
+        'data-tip': tip(s, i), 'aria-label': tip(s, i),
         disabled: i === 0,
         onclick: (e) => { e.stopPropagation(); setStage(app, s.id, e.currentTarget); },
       }, h('i', {}))));

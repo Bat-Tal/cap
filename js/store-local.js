@@ -2,10 +2,11 @@
 // S'active en ajoutant ?local à l'adresse. Sert à essayer l'interface sans toucher aux vraies données.
 
 import { today, addDays } from './dates.js';
+import { firstDates, movedDates, STAGE_IDS } from './stages.js';
 
 const TASKS = 'cap.tasks.v5';
 const NOTES = 'cap.notes.v3';
-const APPS = 'cap.apps.v1';
+const APPS = 'cap.apps.v2';
 const TIME = 'cap.time.v1';
 
 const now = () => new Date().toISOString();
@@ -57,6 +58,8 @@ function seedApps() {
     location: 'Paris', salary: '', url: 'https://example.com/offre', source: 'LinkedIn',
     why: '', description: '', notes: '', note_id: null, closed: null,
     stage_at: ago(days), created_at: ago(days + 2), updated_at: ago(days),
+    // Une étape franchie tous les deux jours, la dernière à la date de stage_at.
+    stage_dates: Object.fromEntries(STAGE_IDS.slice(0, STAGE_IDS.indexOf(stage) + 1).reverse().map((id, i) => [id, ago(days + i * 2)])),
     ...extra,
   });
   save(APPS, [
@@ -205,7 +208,7 @@ export const local = {
     const app = {
       id: crypto.randomUUID(),
       title, company, location, salary, url: url || null, source, why, description, referral, notes, note_id, stage, closed: null,
-      stage_at: now(), created_at: now(), updated_at: now(),
+      stage_at: now(), stage_dates: firstDates(stage, now()), created_at: now(), updated_at: now(),
     };
     const apps = load(APPS);
     apps.push(app);
@@ -217,6 +220,7 @@ export const local = {
     const apps = load(APPS);
     const app = apps.find((a) => a.id === id);
     if (!app) return null;
+    if ('stage' in patch && patch.stage !== app.stage) app.stage_dates = movedDates(app.stage_dates, patch.stage, now());
     Object.assign(app, patch, { updated_at: now() });
     if ('stage' in patch || 'closed' in patch) app.stage_at = now();
     save(APPS, apps);

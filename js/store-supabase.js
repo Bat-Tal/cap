@@ -3,6 +3,7 @@
 // chaque modification est envoyée à Supabase en arrière-plan, dans l'ordre.
 
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+import { firstDates, movedDates } from './stages.js';
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
@@ -232,7 +233,7 @@ export const remote = {
     // Envoyé seulement s'il y a un texte, pour rester compatible avec une base pas encore à jour.
     if (description) row.description = description;
     if (referral) row.referral = true;
-    const app = { ...row, description, referral, closed: null, stage_at: now(), created_at: now(), updated_at: now() };
+    const app = { ...row, description, referral, closed: null, stage_at: now(), stage_dates: firstDates(stage, now()), created_at: now(), updated_at: now() };
     apps = [...apps, app];
     send(() => sb.from('applications').insert(row));
     return app;
@@ -244,6 +245,8 @@ export const remote = {
     const full = { ...patch };
     // Changer d'étape, clore ou rouvrir : on note la date, elle sert à savoir depuis quand ça n'a pas bougé.
     if ('stage' in patch || 'closed' in patch) full.stage_at = now();
+    // Le relevé des dates d'étape est tenu par la base ; on le reproduit ici pour l'afficher tout de suite.
+    if ('stage' in patch && patch.stage !== app.stage) app.stage_dates = movedDates(app.stage_dates, patch.stage, now());
     Object.assign(app, full, { updated_at: now() });
     send(() => sb.from('applications').update(full).eq('id', id));
     return app;
