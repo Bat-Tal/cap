@@ -586,6 +586,14 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
         }
         me.setSelectionRange(s + 1, s + 1);
         suggest();
+      } else if (e.data.length === 1 && !/[\sxX]/.test(e.data) && s === t && v[s] === ']'
+        && /^\s*(?:[-*•]\s+)?\[$/.test(v.slice(0, s)) && !v.slice(s + 1).trim()) {
+        // « [titre » tapé d'une traite en début de ligne : la lettre passe après la case, « [] titre »,
+        // et le rond apparaît aussitôt. (« [[ » reste l'appel d'une page, « [x] » une case cochée.)
+        e.preventDefault();
+        me.value = v.slice(0, s + 1) + ' ' + e.data;
+        me.setSelectionRange(me.value.length, me.value.length);
+        typed();
       }
     });
 
