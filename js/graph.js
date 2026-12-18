@@ -215,17 +215,23 @@ export function initGraph({ state, h, openNote, openApp }) {
   const sx = (x) => W / 2 + view.x + x * view.k;
   const sy = (y) => H / 2 + view.y + y * view.k;
 
-  // Plus on recule, moins on montre de profondeur : vue d'ensemble = les dossiers et leurs pages ;
-  // en zoomant, les niveaux plus profonds (sous-pages, annonces) apparaissent en fondu, l'un après l'autre.
-  const LEVELS = [0, 0.55, 1.15, 1.6, 2.05];
+  // Plus on recule, moins on montre de profondeur, en deux temps : le nom d'une page s'efface d'abord,
+  // sa bulle seulement quand on est très loin. En zoomant, tout revient niveau par niveau.
+  // Seuils en « fois le zoom où toute la carte tient à l'écran », par profondeur (0 = dossier de premier niveau).
+  const TEXT_AT = [0, 0.55, 1.15, 1.6, 2.05];
+  const BUBBLE_AT = [0, 0, 0.45, 0.8, 1.15];
+  const ramp = (z, at) => (at ? Math.max(0, Math.min(1, (z - at) / 0.2)) : 1);
   function visibility(focus) {
     const z = view.k / kfit;
     const all = nodes.length <= 25;
     for (const n of nodes) {
-      const at = LEVELS[Math.min(n.depth ?? 0, LEVELS.length - 1)];
-      const v = all ? 1 : Math.max(0, Math.min(1, (z - at) / 0.2 + (at ? 0 : 1)));
-      const goal = n === focus || n === selected || n === track || n.held || focus?.near.has(n) || selected?.near.has(n) ? 1 : v;
-      n.v = n.v === undefined ? goal : n.v + (goal - n.v) * 0.25;
+      const d = Math.min(n.depth ?? 0, TEXT_AT.length - 1);
+      // La page survolée ou ouverte, et ses voisines, reviennent d'un coup, nom compris.
+      if (n === focus || n === selected || n === track || n.held || focus?.near.has(n)) { n.v = 1; n.tv = 1; continue; }
+      const bubble = all ? 1 : ramp(z, BUBBLE_AT[d]);
+      const text = all ? 1 : ramp(z, TEXT_AT[d]);
+      n.v = n.v === undefined ? bubble : n.v + (bubble - n.v) * 0.25;
+      n.tv = n.tv === undefined ? text : n.tv + (text - n.tv) * 0.25;
     }
   }
 
@@ -252,7 +258,7 @@ export function initGraph({ state, h, openNote, openApp }) {
     for (const n of nodes) {
       if (n.v < 0.02) continue;
       const lit = !focus || n === focus || focus.near.has(n);
-      const r = n.r * scale * grow * (0.6 + 0.4 * n.v);
+      const r = n.r * scale * grow;
       ctx.globalAlpha = n.v * (lit ? 1 : 0.18);
       ctx.fillStyle = n.color ?? colors.muted;
       ctx.beginPath();
@@ -261,7 +267,7 @@ export function initGraph({ state, h, openNote, openApp }) {
       ctx.fill();
       if (n === focus || n === selected) { ctx.lineWidth = 3; ctx.strokeStyle = colors.text; ctx.stroke(); }
       const strong = (focus && lit) || n === selected;
-      if (strong || (!focus && n.v > 0.3)) labels.push([n, r, strong]);
+      if (strong || (!focus && n.tv > 0.05)) labels.push([n, r, strong]);
     }
     // Les noms ne se recouvrent jamais : le plus important d'abord (page allumée, puis la moins profonde,
     // puis la plus reliée) ; un nom qui tomberait sur un autre attend qu'on zoome.
@@ -278,7 +284,7 @@ export function initGraph({ state, h, openNote, openApp }) {
       const box = [x - w, y - 2, x + w, y + 18];
       if (!top && taken.some((o) => box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1])) continue;
       taken.push(box);
-      ctx.globalAlpha = (strong ? 1 : n.v) * grow;
+      ctx.globalAlpha = (strong ? 1 : n.tv) * grow;
       ctx.lineWidth = 4; ctx.strokeStyle = colors.bg; ctx.lineJoin = 'round';
       ctx.strokeText(text, x, y);
       ctx.fillStyle = strong || n.deg ? colors.text : colors.muted;
@@ -316,7 +322,7 @@ export function initGraph({ state, h, openNote, openApp }) {
   function hit(p) {
     let best = null; let bd = Infinity;
     for (const n of nodes) {
-      if ((n.v ?? 1) < 0.5) continue; // un point encore estompé ne s'attrape pas
+      if ((n.v ?? 1) < 0.25) continue; // une bulle presque effacée ne s'attrape pas
       const d = Math.hypot(sx(n.x) - p.x, sy(n.y) - p.y);
       if (d < Math.max(18, n.r * view.k + 8) && d < bd) { best = n; bd = d; }
     }
