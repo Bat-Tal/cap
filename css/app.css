@@ -35,7 +35,10 @@
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; height: 100%; }
+/* La page elle-même ne défile jamais : seules les listes défilent, entre l'en-tête et la barre du bas.
+   Sans ça, arriver au bout d'une liste tirait toute la page sur téléphone, barre du bas comprise. */
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
+body { position: fixed; inset: 0; width: 100%; }
 body {
   background: var(--bg);
   color: var(--text);
@@ -83,7 +86,7 @@ h1 { font-size: 28px; line-height: 1.1; margin: 0; letter-spacing: -0.02em; }
 .dot.candidatures { background: var(--d-candidatures); }
 
 /* Liste */
-main { flex: 1; overflow-y: auto; padding: 4px 16px 24px; -webkit-overflow-scrolling: touch; }
+main { flex: 1; overflow-y: auto; padding: 4px 16px 24px; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 .group-title {
   font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
   color: var(--muted); margin: 18px 4px 8px;
@@ -967,3 +970,22 @@ details.job-group summary { margin-bottom: 8px; }
 details.job-group:not([open]) summary { margin-bottom: 0; }
 .job-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--d-candidatures); margin-right: 8px; flex: none; display: inline-block; }
 .job-dot.won { background: #1f9d6b; }
+
+/* ---------- Barre de touches au-dessus du clavier (téléphone, pendant qu'on écrit une note) ---------- */
+.kbd-bar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 70;
+  display: flex; align-items: center; gap: 4px; padding: 5px 8px;
+  background: var(--card); border-top: 1px solid var(--line);
+  overflow-x: auto; scrollbar-width: none; touch-action: manipulation;
+}
+.kbd-bar[hidden] { display: none; }
+.kbd-bar::-webkit-scrollbar { display: none; }
+.kbd-bar button {
+  flex: none; min-width: 42px; height: 38px; padding: 0 10px; border-radius: 9px;
+  background: var(--line); font-size: 17px; font-weight: 600; line-height: 1;
+}
+.kbd-bar button:active { background: var(--accent); color: #fff; transform: scale(.94); }
+.kbd-bar .kbd-done { background: none; color: var(--accent); font-size: 15px; }
+.kbd-bar:not(.in-line) .only-line { display: none; }
+/* Le bas de la note reste atteignable derrière la barre. */
+body.kbd-on #note-main { padding-bottom: 72px; }

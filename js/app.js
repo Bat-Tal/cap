@@ -8,6 +8,7 @@ import { initNotes } from './notes.js';
 import { findMarker, stripMarker, domainChoices, dateChoices } from './markers.js';
 import { initJobs } from './jobs.js';
 import { initTime } from './time.js';
+import { initKbd } from './kbd.js';
 
 const domainLabel = (id) => DOMAINS.find((d) => d.id === id)?.label ?? 'Perso';
 
@@ -1231,6 +1232,7 @@ function setupSheet() {
 setupSearch();
 
 const notes = initNotes({ state, store, taskRow, openTask: openSheet, toggleTask: toggle, refresh, show, toast, appHead: (note) => jobs.pageHead(note) });
+initKbd(h);
 const settings = initSettings({ push, isLocal, toast });
 const jobs = initJobs({ state, store, refresh, toast, show, openNote: (id) => notes.open(id), currentNote: () => notes.current(), forgetNote: () => notes.forget() });
 const time = initTime({ state, store, refresh, toast });
