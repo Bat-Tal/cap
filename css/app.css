@@ -1169,3 +1169,7 @@ body.ios .kbd-bar .kbd-done { display: none; }
 /* Lien de fin de page vers la candidature : même orange que partout. */
 .page-row .tree-name.to-job { color: var(--job); }
 .found-from { color: var(--job); }
+
+/* Carte : curseur d'écartement des points, dans le panneau des filtres. */
+.graph-gap-row { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; }
+.graph-gap-row input { flex: 1; min-width: 0; accent-color: var(--accent); }

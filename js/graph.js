@@ -26,6 +26,7 @@ const LINES = [
   { id: 'firm', label: 'Même société' },
 ];
 const FILTER_KEY = 'cap.graph.filters';
+const GAP_KEY = 'cap.graph.gap';
 const RANK = { tree: 0, firm: 1, link: 2 }; // quand deux traits relient les mêmes points, le plus fort reste
 const PALETTE = ['#4f8cff', '#2fbf8a', '#a877ff', '#ef5da8', '#22b8cf', '#f0625a'];
 
@@ -72,6 +73,18 @@ export function initGraph({ state, h, openNote, openApp }) {
   let kfit = 1;
   let track = null; // point que la carte garde au centre, tant qu'on ne la déplace pas
   let alpha = 0; // chaleur de la simulation : elle se calme toute seule
+  // Écartement des points, réglé au curseur : 0 au milieu (la distance d'origine), de -1 (serré) à 1 (écarté).
+  let gap = Number(localStorage.getItem(GAP_KEY)) || 0;
+  const spread = () => 2.5 ** Math.max(-1, Math.min(1, gap));
+  const gapInput = h('input', { type: 'range', min: '-1', max: '1', step: '0.05', 'aria-label': 'Écartement des points' });
+  gapInput.value = String(gap);
+  gapInput.addEventListener('input', () => {
+    gap = Number(gapInput.value);
+    localStorage.setItem(GAP_KEY, String(gap));
+    alpha = Math.max(alpha, 0.7); // la carte se replace tout de suite, sous le doigt
+  });
+  const gapRow = h('div', { class: 'graph-filter-group graph-gap' }, h('small', {}, 'Écartement'),
+    h('div', { class: 'graph-gap-row' }, h('span', {}, 'Serré'), gapInput, h('span', {}, 'Écarté')));
   let view = { k: 1, x: 0, y: 0 }; // zoom et décalage ; l'origine du monde est au centre de l'écran
   let auto = true; // tant qu'on n'a pas bougé la carte, elle se cadre toute seule
   let hover = null;
@@ -249,6 +262,9 @@ export function initGraph({ state, h, openNote, openApp }) {
 
   function tick() {
     const n = nodes.length;
+    const sp = spread();
+    const push = 2400 * sp * sp; // la répulsion suit, pour que la carte garde sa forme en changeant d'échelle
+    const far = 160000 * sp * sp;
     for (let i = 0; i < n; i++) {
       const a = nodes[i];
       for (let j = i + 1; j < n; j++) {
@@ -257,8 +273,8 @@ export function initGraph({ state, h, openNote, openApp }) {
         let dy = a.y - b.y;
         let d2 = dx * dx + dy * dy;
         if (d2 < 1) { dx = (i % 2 ? 1 : -1) * 0.5; dy = 0.5; d2 = 1; }
-        if (d2 > 160000) continue;
-        const f = (2400 / d2) * alpha;
+        if (d2 > far) continue;
+        const f = (push / d2) * alpha;
         const d = Math.sqrt(d2);
         dx = (dx / d) * f; dy = (dy / d) * f;
         a.vx += dx; a.vy += dy; b.vx -= dx; b.vy -= dy;
@@ -269,7 +285,7 @@ export function initGraph({ state, h, openNote, openApp }) {
       const dx = e.b.x - e.a.x;
       const dy = e.b.y - e.a.y;
       const d = Math.sqrt(dx * dx + dy * dy) || 1;
-      const want = e.kind === 'tree' ? 54 : 70;
+      const want = (e.kind === 'tree' ? 54 : 70) * sp;
       const f = ((d - want) / d) * (e.kind === 'tree' ? 0.07 : 0.05) * alpha;
       e.a.vx += dx * f; e.a.vy += dy * f; e.b.vx -= dx * f; e.b.vy -= dy * f;
     }
@@ -311,7 +327,8 @@ export function initGraph({ state, h, openNote, openApp }) {
   const bubbleAt = (d, deep) => (d < 2 ? 0 : deep <= 2 ? BUBBLE_FROM : BUBBLE_FROM + (BUBBLE_TO - BUBBLE_FROM) * (d - 2) / (deep - 2));
   const ramp = (z, at) => (at ? Math.max(0, Math.min(1, (z - at) / 0.2)) : 1);
   function visibility(focus) {
-    const z = view.k / kfit;
+    // Le détail se dose sur la carte à son écartement d'origine : serrer les points ne retarde pas les noms.
+    const z = view.k / (kfit * spread());
     const all = nodes.length <= 25;
     let deep = 0;
     for (const n of nodes) deep = Math.max(deep, n.depth ?? 0);
@@ -423,6 +440,7 @@ export function initGraph({ state, h, openNote, openApp }) {
       showJobs && group('Annonces', STATUS.filter((s) => seenStatus.has(s.id)).map((s) => chip('st:' + s.id, s.emoji + ' ' + s.label))),
       group('Traits', LINES.map((l) => chip(l.id, l.label))),
       group('Pages', [chip('alone', 'Sans aucun trait')]),
+      gapRow,
       count > 0 && h('button', { type: 'button', class: 'ghost graph-filter-reset', onclick: () => { off.clear(); refilter(); } }, 'Tout afficher'),
     ].filter(Boolean));
   }
