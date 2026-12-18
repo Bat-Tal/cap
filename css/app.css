@@ -992,3 +992,38 @@ body.kbd-open { top: var(--vv-top, 0px); bottom: auto; height: var(--vv-h, 100%)
 @media (max-width: 899px) { body.kbd-open .tabbar { display: none; } }
 /* Sur iPhone, l'écran visible s'arrête déjà au-dessus de la barre flottante du système : pas de marge à ajouter. */
 body.ios .kbd-bar .kbd-done { display: none; }
+
+/* ---------- Carte des notes ---------- */
+.graph-open {
+  flex: none; width: 48px; height: 48px; border-radius: 50%; margin-right: 8px;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--line); color: var(--text); transition: transform .15s ease;
+}
+.graph-open:active { transform: scale(.9) rotate(-12deg); }
+.graph {
+  position: fixed; inset: 0; z-index: 80; background: var(--bg);
+  display: flex; flex-direction: column; animation: graph-in .25s ease;
+}
+.graph[hidden] { display: none; }
+@keyframes graph-in { from { opacity: 0; transform: scale(.97); } }
+.graph-top {
+  flex: none; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+  padding: calc(var(--safe-t) + 14px) 16px 8px;
+}
+.graph-top h1 { font-size: 24px; }
+.graph-close { min-height: 40px; font-weight: 600; color: var(--accent); }
+.graph-stage { flex: 1; min-height: 0; position: relative; }
+.graph-canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.graph-empty { position: absolute; inset: 0; pointer-events: none; }
+.graph-empty[hidden], .graph-pick[hidden] { display: none; }
+.graph-pick {
+  position: absolute; left: 16px; right: 16px; bottom: calc(var(--safe-b) + 16px);
+  max-width: 480px; margin: 0 auto; padding: 12px 16px; border-radius: 14px;
+  display: flex; align-items: baseline; gap: 10px; text-align: left;
+  background: var(--card); border: 1px solid var(--line); box-shadow: 0 6px 24px rgba(0,0,0,.14);
+  animation: pop .25s cubic-bezier(.3,1.6,.5,1);
+}
+.graph-pick strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.graph-pick span { flex: none; color: var(--muted); font-size: 13px; }
+.graph-pick b { flex: none; color: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .graph, .graph-pick { animation: none; } }
