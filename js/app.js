@@ -814,6 +814,9 @@ function renderSearch() {
         h('span', { class: 'tree-icon page', html: NOTE_SVG }),
         h('span', { class: 'found-text' },
           h('strong', {}, n.title || 'Sans titre'),
+          // Page rangée sous une candidature : absente de l'arbre des notes, on dit d'où elle vient.
+          ((app) => app && h('small', { class: 'found-from' }, '💼 ' + appLabel(app)))(
+            state.apps.find((a) => a.id === state.appNotes.find((p) => p.id === n.parent_id)?.app_id)),
           !inTitle && h('small', {}, snippet(n.body, q)))))));
   }
   if (doneTasks.length) {

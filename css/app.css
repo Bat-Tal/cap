@@ -1165,3 +1165,7 @@ body.ios .kbd-bar .kbd-done { display: none; }
 
 /* Champ « + Ajouter une tâche » d'une page : propositions (# | [[) et propriétés choisies, sous le champ. */
 .note-add .chips { margin-top: 8px; }
+
+/* Lien de fin de page vers la candidature : même orange que partout. */
+.page-row .tree-name.to-job { color: var(--job); }
+.found-from { color: var(--job); }

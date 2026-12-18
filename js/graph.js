@@ -167,6 +167,12 @@ export function initGraph({ state, h, openNote, openApp }) {
       }
     }
     for (const n of notes) if (parent(n)) add(byId.get(n.id), byId.get(parent(n)), 'tree');
+    // Une page rangée sous une candidature tient à son annonce.
+    for (const n of notes) {
+      const page = n.parent_id && !byId.has(n.parent_id) && state.appNotes.find((p) => p.id === n.parent_id);
+      const to = page && nodes.find((x) => x.id === 'app:' + page.app_id);
+      if (to) add(byId.get(n.id), to, 'tree');
+    }
     // Même société : les annonces se tiennent entre elles.
     for (const group of firms.values()) {
       for (let i = 0; i < group.length; i++) {

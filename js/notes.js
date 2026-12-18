@@ -77,6 +77,14 @@ export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTas
       ?? state.apps.find((a) => linkName(a.title).toLowerCase() === t) ?? null;
   };
   const pageOfApp = (app) => state.appNotes.find((n) => n.app_id === app.id) ?? null;
+  // La page de candidature sous laquelle une page est rangée (elle-même, si c'en est une). Une page créée
+  // depuis une candidature est sa sous-page : absente de l'arbre des notes, mais trouvée par la recherche.
+  const jobRoot = (note) => (!note ? null : note.app_id ? note : ancestors(note).find((p) => p?.app_id) ?? null);
+  // Le nom à afficher : « Société · Poste » pour la page d'une candidature.
+  const pageName = (n) => {
+    const app = n.app_id && state.apps.find((a) => a.id === n.app_id);
+    return (app && appLabel(app)) || name(n);
+  };
   // Un [[lien]] désigne d'abord une note ; sinon la page d'une candidature, si elle existe déjà.
   const byName = (title) => {
     const t = title.trim().toLowerCase();
@@ -94,8 +102,9 @@ export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTas
     const app = note.app_id ? state.apps.find((a) => a.id === note.app_id) : null;
     const names = (app ? [appLabel(app), linkName(app.title)] : [note.title.trim()]).map((x) => x.toLowerCase()).filter(Boolean);
     if (!names.length) return [];
-    return [...state.notes, ...(app ? state.appNotes : [])].filter((n) =>
-      n.id !== note.id && n.id !== parentOf(note) && parentOf(n) !== note.id && linkedTitles(n.body).some((x) => names.includes(x)),
+    // La candidature d'où une page est née reste listée : c'est le seul chemin visible pour y revenir.
+    return [...state.notes, ...state.appNotes].filter((n) =>
+      n.id !== note.id && (n.id !== parentOf(note) || n.app_id) && parentOf(n) !== note.id && linkedTitles(n.body).some((x) => names.includes(x)),
     ).sort(byTitle);
   }
 
@@ -172,7 +181,7 @@ export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTas
 
   // Domaine d'une tâche créée dans une note : celui du dossier de premier niveau.
   function domainOf(note) {
-    if (note.app_id) return 'candidatures';
+    if (jobRoot(note)) return 'candidatures';
     const root = (ancestors(note)[0] ?? note).title.toLowerCase();
     if (root.startsWith('chômage') || root.startsWith('chomage')) return 'chomage';
     if (root.startsWith('micro')) return 'micro';
@@ -787,12 +796,12 @@ export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTas
 
     // Page d'une candidature : l'en-tête de l'offre remplace le titre, et ce qui sert à ranger une note disparaît.
     const job = !!note.app_id;
-    const home = job ? 'Candidatures' : 'Notes';
+    const home = jobRoot(note) ? 'Candidatures' : 'Notes';
     const descOpen = $('note-app').querySelector('details')?.open;
     $('note-app').hidden = !job;
     $('note-app').replaceChildren(job ? appHead(note) : '');
     if (descOpen) $('note-app').querySelector('details')?.setAttribute('open', '');
-    for (const id of ['note-title', 'note-fav', 'note-delete', 'note-add-child', 'note-place']) $(id).hidden = job;
+    for (const id of ['note-title', 'note-fav', 'note-delete', 'note-place']) $(id).hidden = job;
 
     $('note-fav').textContent = note.favorite ? '★' : '☆';
     $('note-fav').classList.toggle('on', !!note.favorite);
@@ -800,9 +809,9 @@ export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTas
     // Fil d'Ariane
     $('note-crumbs').replaceChildren(
       h('button', { onclick: () => go(null) }, home),
-      ...path.flatMap((p) => [h('span', {}, '›'), h('button', { onclick: () => go(p.id) }, name(p))]),
+      ...path.flatMap((p) => [h('span', {}, '›'), h('button', { onclick: () => go(p.id) }, pageName(p))]),
     );
-    $('note-back-label').textContent = path.length ? name(path[path.length - 1]) : home;
+    $('note-back-label').textContent = path.length ? pageName(path[path.length - 1]) : home;
 
     if (!dirty && document.activeElement !== $('note-title')) $('note-title').value = note.title;
     renderText(note);
@@ -861,7 +870,7 @@ export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTas
         back.map((b) =>
           h('button', { class: 'page-row', onclick: () => go(b.id) },
             h('span', { class: 'tree-icon link', html: LINK_SVG }),
-            h('span', { class: 'tree-name' }, name(b)),
+            h('span', { class: 'tree-name' + (b.app_id ? ' to-job' : '') }, pageName(b)),
             h('span', { class: 'go' }, '›'),
           )),
         // Une tâche ou un rendez-vous qui cite la page dans son détail : un toucher ouvre sa fiche.
@@ -877,6 +886,9 @@ export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTas
     // Emplacement : toutes les notes sauf elle-même et ses propres sous-pages.
     const banned = descendants(note.id).add(note.id);
     const options = [h('option', { value: '' }, 'Premier niveau (aucune)')];
+    // Rangée sous une candidature : elle figure dans le choix, sinon « Premier niveau » s'afficherait à tort.
+    const under = get(parentOf(note));
+    if (under?.app_id) options.push(h('option', { value: under.id, selected: true }, '💼 ' + pageName(under)));
     const walk = (id, depth) => {
       for (const n of childrenOf(id)) {
         if (banned.has(n.id)) continue;
@@ -969,7 +981,7 @@ export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTas
       return toast("Impossible ici : ce texte est déjà dans un lien, ou à cheval sur une mise en forme.");
     }
     const target = byName(s.text);
-    if (!target) await store.addNote({ title: s.text, parent_id: note.app_id ? null : note.id });
+    if (!target) await store.addNote({ title: s.text, parent_id: note.id });
     const body = linked(note.body, start, end, target ? target.title.trim() : s.text);
     await store.updateNote(note.id, { body });
     holder.value = body;
@@ -1045,7 +1057,7 @@ export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTas
   }
 
   // La note ouverte est-elle la page d'une candidature ?
-  const inJobs = () => !!get(current)?.app_id;
+  const inJobs = () => !!jobRoot(get(current));
 
   // Oublie la note ouverte sans rien enregistrer (elle vient d'être supprimée avec sa candidature).
   function forget() {
@@ -1066,7 +1078,8 @@ export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTas
       return go(page.id);
     }
     const here = get(current);
-    const created = await store.addNote({ title, parent_id: here ? parentOf(here) : null });
+    // Depuis une candidature, la page créée devient sa sous-page ; ailleurs, elle se range à côté de la page ouverte.
+    const created = await store.addNote({ title, parent_id: here ? (here.app_id ? here.id : parentOf(here)) : null });
     await go(created.id);
   }
 
