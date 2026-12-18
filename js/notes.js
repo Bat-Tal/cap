@@ -125,18 +125,19 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
   }
 
   // Crée dans la to-do les tâches écrites « [ ] Titre » dans le texte et qui n'existent pas encore.
-  // Une ligne « [ ] … » en retrait, juste sous une tâche, est une sous-tâche : elle est rangée
-  // dans la tâche (où elle se coche) et quitte le texte de la note.
+  // Ce qui est écrit en retrait juste sous une tâche lui appartient : « [ ] … » est une sous-tâche,
+  // une ligne sans case est son détail. Ces lignes sont rangées dans la tâche et quittent le texte de la note.
   async function syncTasks() {
     const note = get(current);
     if (!note) return false;
     const keep = [];
-    const subs = new Map(); // titre de la tâche -> sous-tâches écrites en dessous
+    const subs = new Map(); // titre de la tâche -> ce qui est écrit en retrait dessous
     let owner = null;
     for (const line of note.body.split('\n')) {
       const m = line.match(TASK_RE);
-      if (m && /^\s+/.test(line) && owner) {
-        subs.set(owner, [...(subs.get(owner) ?? []), `[ ] ${m[1]}`]);
+      // En retrait sous une tâche : avec une case c'est une sous-tâche, sans case c'est son détail.
+      if (owner && /^\s+\S/.test(line)) {
+        subs.set(owner, [...(subs.get(owner) ?? []), m ? `[ ] ${m[1]}` : line.trim()]);
         continue;
       }
       owner = m ? m[1].toLowerCase() : null;
@@ -300,8 +301,8 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
           class: 'check', 'aria-label': 'Marquer comme fait',
           onclick: tap((made) => toggleTask(made, $('note-view').querySelector(`.task[data-id="${made.id}"] .check`), true)),
         }, h('i')),
-        h('div', { class: 'body' }, h('span', { class: 'title' }, title)),
-        h('button', { type: 'button', class: 'task-more', 'aria-label': 'Ouvrir la fiche de la tâche', title: 'Ouvrir la fiche', onclick: tap(openTask) }, '⋯'));
+        h('div', { class: 'body' }, h('span', { class: 'title' }, title),
+          h('button', { type: 'button', class: 'task-more', 'aria-label': 'Ouvrir la fiche de la tâche', title: 'Ouvrir la fiche', onclick: tap(openTask) }, '⋯')));
     },
   });
 
@@ -523,7 +524,8 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
         e.preventDefault();
         if (!sug.hidden && sug.firstChild) return sug.firstChild.click();
         // Une liste ou une série de tâches continue toute seule ; une ligne vide de liste l'arrête.
-        const prefix = v.match(/^(\s*(?:[-*•]\s+)?\[[ xX]?\]\s+|\s*[-*•]\s+)/)?.[0] ?? '';
+        // Un détail en retrait sous une tâche garde aussi son retrait à la ligne suivante.
+        const prefix = v.match(/^(\s*(?:[-*•]\s+)?\[[ xX]?\]\s+|\s*[-*•]\s+|\s+)/)?.[0] ?? '';
         if (prefix && v.trim() === prefix.trim()) {
           all[lineIdx] = '';
           setLines(all);
@@ -535,6 +537,12 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
         setLines(all);
         touched();
         rebuild(lineIdx + 1, s >= prefix.length ? next.length : 0);
+      } else if (e.key === 'Backspace' && s === t && s === v.length && /^\s+\[[ xX]?\]\s*$/.test(v)) {
+        // Case vide en retrait : un retour arrière enlève la case d'un coup et garde le retrait,
+        // pour écrire un détail de la tâche plutôt qu'une sous-tâche.
+        e.preventDefault();
+        me.value = v.match(/^\s+/)[0];
+        typed();
       } else if (e.key === 'Backspace' && s === 0 && t === 0 && lineIdx > 0) {
         e.preventDefault();
         const at = all[lineIdx - 1].length;
@@ -555,9 +563,12 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
         edit(lineIdx + 1, 0);
       } else if (e.key === 'Tab') {
         // Tab ne quitte jamais le texte. Sur une puce ou une tâche, il met la ligne en retrait
-        // (une tâche devient sous-tâche de celle du dessus) ; Maj+Tab la ressort.
+        // (une tâche devient sous-tâche de celle du dessus) ; Maj+Tab la ressort. Sous une tâche,
+        // une ligne ordinaire se met aussi en retrait : elle devient le détail de la tâche.
         e.preventDefault();
-        if (!/^\s*(?:[-*•]\s|\[[ xX]?\])/.test(v)) return;
+        const above = all[lineIdx - 1] ?? '';
+        const nested = TASK_RE.test(above) || /^\s+\S/.test(above);
+        if (!/^\s*(?:[-*•]\s|\[[ xX]?\])/.test(v) && !/^\s/.test(v) && !nested) return;
         const cut = e.shiftKey ? Math.min(2, v.length - v.trimStart().length) : -2;
         me.value = cut < 0 ? '  ' + v : v.slice(cut);
         me.setSelectionRange(Math.max(0, s - cut), Math.max(0, s - cut));

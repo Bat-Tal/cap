@@ -68,6 +68,61 @@ async function toggleSub(task, index, btn) {
   await refresh();
 }
 
+// Le titre d'une sous-tâche devient un champ : Entrée ou un clic ailleurs enregistre, Échap annule,
+// un titre vidé retire la sous-tâche.
+function editSub(task, sub, span) {
+  const input = h('input', { type: 'text', class: 'sub-input', value: sub.title, 'aria-label': 'Sous-tâche', autocomplete: 'off' });
+  let over = false;
+  const finish = async (save) => {
+    if (over) return;
+    over = true;
+    const title = input.value.replace(/\s+/g, ' ').trim();
+    if (!save || title === sub.title) return input.replaceWith(span);
+    const lines = (task.notes ?? '').split('\n');
+    if (title) lines[sub.i] = lines[sub.i].match(/^\s*\[[ xX]?\]\s+/)[0] + title;
+    else lines.splice(sub.i, 1);
+    await store.update(task.id, { notes: lines.join('\n') });
+    await refresh();
+  };
+  input.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') finish(false);
+  });
+  input.addEventListener('blur', () => finish(true));
+  span.replaceWith(input);
+  input.focus();
+  input.select();
+}
+
+// Le détail d'une tâche devient une zone de saisie : Entrée ou un clic ailleurs enregistre,
+// Maj+Entrée va à la ligne, Échap annule. Les sous-tâches ne bougent pas.
+function editDetail(task, text, el) {
+  const area = h('textarea', { class: 'detail-input', rows: String(Math.max(1, text.split('\n').length)), 'aria-label': 'Détail de la tâche' });
+  area.value = text;
+  let over = false;
+  const finish = async (save) => {
+    if (over) return;
+    over = true;
+    const next = area.value.trim();
+    if (!save || next === text) return area.replaceWith(el);
+    const kept = (task.notes ?? '').split('\n').filter((l) => SUB_RE.test(l));
+    await store.update(task.id, { notes: [next, ...kept].filter(Boolean).join('\n') });
+    await refresh();
+  };
+  area.addEventListener('click', (e) => e.stopPropagation());
+  area.addEventListener('input', () => { area.rows = Math.max(1, area.value.split('\n').length); });
+  area.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') finish(false);
+  });
+  area.addEventListener('blur', () => finish(true));
+  el.replaceWith(area);
+  area.focus();
+  area.setSelectionRange(area.value.length, area.value.length);
+}
+
 // inline : version dépouillée, posée dans le texte d'une note (le rond suffit à dire que c'est une tâche).
 function taskRow(task, { showDate = true, showNote = true, stay = false, inline = false } = {}) {
   const late = !task.done && task.due && task.due < today();
@@ -129,21 +184,30 @@ function taskRow(task, { showDate = true, showNote = true, stay = false, inline 
       h('span', { class: 'title' }, task.title),
       !inline && text && h('span', { class: 'detail' }, text),
       meta.length > 0 && h('span', { class: 'meta' }, meta),
-      subs.length > 0 && h('div', { class: 'subs' }, subs.map((s) =>
-        h('button', {
+      inline && h('button', {
+        type: 'button', class: 'task-more', 'aria-label': 'Ouvrir la fiche de la tâche', title: 'Ouvrir la fiche',
+        onclick: (e) => { e.stopPropagation(); openSheet(task); },
+      }, '⋯'),
+      // Dans une page, le détail s'affiche sous la tâche et se réécrit sur place.
+      inline && text && h('div', { class: 'detail inline-detail', title: 'Cliquer pour modifier', onclick: (e) => { e.stopPropagation(); editDetail(task, text, e.currentTarget); } }, text),
+      subs.length > 0 && h('div', { class: 'subs' }, subs.map((s) => (inline
+        // Dans une page : le rond coche, le titre se réécrit sur place, comme pour la tâche.
+        ? h('div', { class: 'sub' + (s.done ? ' done' : ''), onclick: (e) => e.stopPropagation() },
+          h('button', {
+            type: 'button', class: 'sub-check', 'aria-label': (s.done ? 'Décocher : ' : 'Cocher : ') + s.title,
+            onclick: (e) => toggleSub(task, s.i, e.currentTarget.parentNode),
+          }, h('i', { html: CHECK_SVG })),
+          h('span', { class: 'sub-title', title: 'Cliquer pour modifier', onclick: (e) => editSub(task, s, e.currentTarget) }, s.title))
+        : h('button', {
           type: 'button', class: 'sub' + (s.done ? ' done' : ''),
           'aria-label': (s.done ? 'Décocher : ' : 'Cocher : ') + s.title,
           onclick: (e) => { e.stopPropagation(); toggleSub(task, s.i, e.currentTarget); },
-        }, h('i', { html: CHECK_SVG }), h('span', {}, s.title)))),
+        }, h('i', { html: CHECK_SVG }), h('span', {}, s.title))))),
       note && h('button', {
         class: 'note-link', type: 'button',
         onclick: (e) => { e.stopPropagation(); notes.open(note.id); },
       }, h('span', { html: NOTE_SVG }), noteLabel),
     ),
-    inline && h('button', {
-      type: 'button', class: 'task-more', 'aria-label': 'Ouvrir la fiche de la tâche', title: 'Ouvrir la fiche',
-      onclick: (e) => { e.stopPropagation(); openSheet(task); },
-    }, '⋯'),
   );
 }
 
@@ -735,6 +799,37 @@ function renderSheetStatus() {
   $('e-status').replaceChildren(pick('', 'À faire'), pick('doing', '⏳ En cours'));
 }
 
+// Sous-tâches de la fiche : une case à cocher, un titre qu'on peut réécrire, une croix pour l'enlever.
+function renderSheetSubs(focus = null) {
+  const subs = state.editSubs;
+  $('e-subs').replaceChildren(...subs.map((s, i) => h('div', { class: 'e-sub' + (s.done ? ' done' : '') },
+    h('button', {
+      type: 'button', class: 'sub' + (s.done ? ' done' : ''), 'aria-label': (s.done ? 'Décocher : ' : 'Cocher : ') + s.title,
+      onclick: () => { s.done = !s.done; renderSheetSubs(); },
+    }, h('i', { html: CHECK_SVG })),
+    h('input', {
+      type: 'text', value: s.title, 'aria-label': 'Sous-tâche', autocomplete: 'off',
+      oninput: (e) => { s.title = e.target.value; },
+      // Entrée passe à la suivante (ou au champ d'ajout) sans enregistrer la fiche.
+      onkeydown: (e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        ($('e-subs').querySelectorAll('input')[i + 1] ?? $('e-sub-add')).focus();
+      },
+    }),
+    h('button', { type: 'button', class: 'e-sub-del', 'aria-label': 'Retirer : ' + s.title, onclick: () => { subs.splice(i, 1); renderSheetSubs(); } }, '×'),
+  )));
+  if (focus != null) $('e-subs').querySelectorAll('input')[focus]?.focus();
+}
+
+// Ce qui sera enregistré : les sous-tâches titrées, plus celle encore dans le champ d'ajout.
+function sheetSubs() {
+  const typing = $('e-sub-add').value.trim();
+  return [...state.editSubs, ...(typing ? [{ done: false, title: typing }] : [])]
+    .map((s) => ({ ...s, title: s.title.replace(/\s+/g, ' ').trim() }))
+    .filter((s) => s.title);
+}
+
 // « Note liée » : on tape pour chercher une page, ou pour en créer une du nom saisi.
 const noteMatches = (q) => state.notes
   .filter((n) => n.title && n.title.toLowerCase().includes(q))
@@ -821,7 +916,8 @@ function renderSheetKind() {
   $('e-start-field').hidden = !rdv;
   $('e-notes').placeholder = rdv
     ? 'Lieu, personne à voir, choses à apporter…'
-    : 'Précisions… Une ligne qui commence par [ ] devient une sous-tâche à cocher.';
+    : 'Précisions, lien, référence…';
+  $('e-subs-field').hidden = rdv;
 }
 
 // Sans identifiant, la fiche crée un nouvel élément à l'enregistrement.
@@ -834,7 +930,12 @@ function openSheet(task) {
   state.editDomain = task.domain;
   $('e-title').value = task.title;
   $('e-due').value = task.due ?? '';
-  $('e-notes').value = task.notes ?? '';
+  // Le détail est du texte libre ; ses lignes « [ ] … » sont les sous-tâches, montrées à part avec leur case.
+  const noteLines = (task.notes ?? '').split('\n');
+  state.editSubs = noteLines.map((l) => l.match(SUB_RE)).filter(Boolean).map((m) => ({ done: /x/i.test(m[1] ?? ''), title: m[2].trim() }));
+  $('e-notes').value = noteLines.filter((l) => !SUB_RE.test(l)).join('\n').trim();
+  $('e-sub-add').value = '';
+  renderSheetSubs();
   $('e-time').value = task.remind_at ? timeOf(task.remind_at) : '';
   $('e-repeat').value = task.repeat ?? '';
   state.editStatus = task.status === 'doing' ? 'doing' : '';
@@ -855,6 +956,16 @@ function openSheet(task) {
 function setupSheet() {
   const sheet = $('sheet');
   $('e-due-clear').addEventListener('click', () => { $('e-due').value = ''; });
+  // Entrée ajoute la sous-tâche et laisse le champ prêt pour la suivante.
+  $('e-sub-add').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const title = e.target.value.trim();
+    if (!title) return;
+    state.editSubs.push({ done: false, title });
+    e.target.value = '';
+    renderSheetSubs();
+  });
   $('e-note').addEventListener('input', suggestNote);
   $('e-note').addEventListener('focus', () => { $('e-note').select(); });
   $('e-note').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('e-note-suggest').querySelector('button')?.click(); } });
@@ -887,7 +998,7 @@ function setupSheet() {
       title,
       domain: state.editDomain,
       due,
-      notes: $('e-notes').value.trim(),
+      notes: [$('e-notes').value.trim(), ...sheetSubs().map((s) => `[${s.done ? 'x' : ' '}] ${s.title}`)].filter(Boolean).join('\n'),
       note_id: await resolveNote(),
     };
     // Ces champs ne sont envoyés que s'ils changent, pour rester compatible avec une base pas encore à jour.

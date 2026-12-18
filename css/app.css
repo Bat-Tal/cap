@@ -485,7 +485,7 @@ button:disabled { opacity: .5; }
 .task.inline .body { flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: 12px; }
 .task.inline .subs { flex-basis: 100%; }
 .ln-hl .ln-attrs { display: inline-flex; margin-left: 12px; white-space: nowrap; }
-.task-more { align-self: flex-start; flex: none; width: 36px; height: calc(1lh + 12px); border: 0; background: none; color: var(--muted); font-size: 20px; line-height: 1; border-radius: 8px; cursor: pointer; opacity: 0; }
+.task-more { align-self: center; flex: none; margin-left: -6px; padding: 0 8px; height: 1lh; border: 0; background: none; color: var(--muted); font-size: 20px; line-height: 1; border-radius: 8px; cursor: pointer; opacity: 0; }
 .ln-task:hover .task-more, .task-more:focus-visible { opacity: 1; }
 .task-more:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
 @media (hover: none) { .task-more { opacity: .55; } }
@@ -528,6 +528,26 @@ button:disabled { opacity: .5; }
 /* ---------- Sous-tâches ---------- */
 .detail { white-space: pre-line; }
 .subs { display: flex; flex-direction: column; margin-top: 2px; }
+/* Sous-tâche dans une page : le rond coche, le titre s'écrit sur place. */
+.sub-check { flex: none; display: flex; align-items: center; background: none; border: 0; padding: 0; cursor: pointer; }
+.sub-title { cursor: text; }
+.sub-input { flex: 1; min-width: 0; font: inherit; color: var(--text); background: color-mix(in srgb, var(--accent) 6%, transparent); border: 0; border-radius: 6px; padding: 2px 6px; margin: 0 -6px; outline: none; }
+/* Détail d'une tâche posée dans une page : sous le titre, en entier, et réécrit sur place. */
+.inline-detail { flex-basis: 100%; display: block; -webkit-line-clamp: none; line-clamp: none; overflow: visible; white-space: pre-line; cursor: text; }
+.detail-input { flex-basis: 100%; width: 100%; font: inherit; font-size: 14px; color: var(--text); background: color-mix(in srgb, var(--accent) 6%, transparent); border: 0; border-radius: 6px; padding: 2px 6px; margin: 0 -6px; outline: none; resize: none; }
+/* Sous-tâches dans la fiche */
+.e-subs { display: flex; flex-direction: column; }
+.e-subs:empty { display: none; }
+.e-sub { display: flex; align-items: center; gap: 4px; }
+.e-sub .sub { flex: none; width: 34px; justify-content: center; background: none; border: 0; padding: 0; cursor: pointer; }
+.e-sub input, #e-sub-add { flex: 1; min-width: 0; font: inherit; color: var(--text); background: none; border: 0; border-bottom: 1px solid transparent; padding: 6px 2px; outline: none; }
+.e-sub input:focus, #e-sub-add:focus { border-bottom-color: var(--accent); }
+.e-sub.done input { color: var(--muted); text-decoration: line-through; }
+.e-sub-del { flex: none; width: 34px; height: 34px; border: 0; background: none; color: var(--muted); font-size: 20px; line-height: 1; border-radius: 8px; cursor: pointer; }
+.e-sub-del:hover { color: var(--danger); }
+#e-sub-add { padding-left: 38px; }
+#e-sub-add::placeholder { color: var(--muted); }
+#e-subs-field[hidden] { display: none; }
 .sub { display: flex; align-items: center; gap: 9px; min-height: 34px; text-align: left; font-size: 15px; }
 .sub i {
   flex: none; width: 19px; height: 19px; border-radius: 50%; border: 2px solid var(--muted);
