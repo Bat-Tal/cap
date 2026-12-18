@@ -64,9 +64,23 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     return acc;
   }
 
+  // Une candidature se cite par « Société · Poste » (ou par son seul intitulé).
+  // Sans crochets ni barre : ces signes couperaient le lien.
+  const linkName = (s) => (s ?? '').replace(/[\[\]|]/g, ' ').replace(/\s+/g, ' ').trim();
+  const appLabel = (app) => linkName([app.company, app.title].filter(Boolean).join(' · '));
+  const appByName = (title) => {
+    const t = title.trim().toLowerCase();
+    return state.apps.find((a) => appLabel(a).trim().toLowerCase() === t)
+      ?? state.apps.find((a) => linkName(a.title).toLowerCase() === t) ?? null;
+  };
+  const pageOfApp = (app) => state.appNotes.find((n) => n.app_id === app.id) ?? null;
+  // Un [[lien]] désigne d'abord une note ; sinon la page d'une candidature, si elle existe déjà.
   const byName = (title) => {
     const t = title.trim().toLowerCase();
-    return state.notes.find((n) => n.title.trim().toLowerCase() === t) ?? null;
+    const note = state.notes.find((n) => n.title.trim().toLowerCase() === t);
+    if (note) return note;
+    const app = appByName(title);
+    return (app && pageOfApp(app)) || null;
   };
 
   // Notes dont le texte cite [[cette note]]. La page parente et les sous-pages n'y figurent pas :
@@ -924,6 +938,12 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
   // Tap sur un [[lien]] : ouvre la note, ou la crée à côté de la note courante si elle n'existe pas.
   async function followLink(title, target) {
     if (target) return go(target.id);
+    // Lien vers une candidature qui n'a pas encore de page : on la lui crée, comme en l'ouvrant depuis son onglet.
+    const app = appByName(title);
+    if (app) {
+      const page = pageOfApp(app) ?? await store.addNote({ title: app.title, body: app.notes ?? '', app_id: app.id });
+      return go(page.id);
+    }
     const here = get(current);
     const created = await store.addNote({ title, parent_id: here ? parentOf(here) : null });
     await go(created.id);
@@ -952,14 +972,20 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     const m = before.match(/\[\[([^\[\]\n|]*)$/);
     if (!m) return suggestMarker(el);
     const q = (m[1] + el.value.slice(el.selectionStart, el.selectionEnd)).trim().toLowerCase();
-    const found = state.notes
+    // Dans la page d'une candidature, les autres candidatures se proposent aussi, pour les relier entre elles.
+    const here = get(current);
+    const others = here?.app_id
+      ? state.apps.filter((a) => a.id !== here.app_id && !a.closed && appLabel(a)).map((a) => ({ id: 'app:' + a.id, title: appLabel(a), job: true }))
+      : [];
+    const found = [...state.notes, ...others]
       .filter((x) => x.id !== current && x.title && x.title.toLowerCase().includes(q))
-      .sort((a, b) => Number(!a.title.toLowerCase().startsWith(q)) - Number(!b.title.toLowerCase().startsWith(q)) || byTitle(a, b))
+      .sort((a, b) => Number(!a.title.toLowerCase().startsWith(q)) - Number(!b.title.toLowerCase().startsWith(q))
+        || (q ? 0 : Number(!a.job) - Number(!b.job)) || byTitle(a, b))
       .slice(0, 6);
     if (!found.length) return hideSuggest();
     sug.replaceChildren(...found.map((x) =>
       h('button', {
-        type: 'button', class: 'chip page',
+        type: 'button', class: 'chip page' + (x.job ? ' job' : ''),
         onclick: (e) => {
           e.stopPropagation(); // sinon le tap remonte jusqu'au texte et ouvre une ligne
           // Le lien remplace tout ce qui se trouve entre [[ et ]].

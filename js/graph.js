@@ -5,7 +5,8 @@ import { linkedTitles } from './render.js';
 
 // Les annonces (candidatures) ont leur couleur à elles, et une forme carrée.
 const JOB_COLOR = '#f0a020';
-const PALETTE = ['#4f8cff', '#2fbf8a', '#a877ff', '#ff8a4c', '#ef5da8', '#22b8cf', '#f0625a'];
+const RANK = { tree: 0, firm: 1, link: 2 }; // quand deux traits relient les mêmes points, le plus fort reste
+const PALETTE = ['#4f8cff', '#2fbf8a', '#a877ff', '#ef5da8', '#22b8cf', '#f0625a'];
 
 export function initGraph({ state, h, openNote, openApp }) {
   const canvas = h('canvas', { class: 'graph-canvas', 'aria-label': 'Carte des liens entre les notes' });
@@ -37,6 +38,7 @@ export function initGraph({ state, h, openNote, openApp }) {
   let showJobs = true;
   let split = false; // une note est ouverte à gauche, la carte reste à droite
   let sig = '';
+  let kfit = 1;
   let track = null; // point que la carte garde au centre, tant qu'on ne la déplace pas
   let alpha = 0; // chaleur de la simulation : elle se calme toute seule
   let view = { k: 1, x: 0, y: 0 }; // zoom et décalage ; l'origine du monde est au centre de l'écran
@@ -73,6 +75,7 @@ export function initGraph({ state, h, openNote, openApp }) {
       const seen = new Set([n.id]);
       while (parent(top) && !seen.has(parent(top))) { top = raw.get(parent(top)); seen.add(top.id); }
       byId.get(n.id).top = top.id;
+      byId.get(n.id).depth = seen.size - 1; // 0 pour un dossier de premier niveau, 1 pour ses pages…
       if (top !== n) tops.set(top.id, top.title);
     }
     const order = [...tops].sort((a, b) => a[1].localeCompare(b[1], 'fr')).map(([id]) => id);
@@ -90,40 +93,53 @@ export function initGraph({ state, h, openNote, openApp }) {
       if (a === b) return;
       const key = a.id < b.id ? a.id + '|' + b.id : b.id + '|' + a.id;
       const had = made.get(key);
-      if (had) { if (kind === 'link') had.kind = 'link'; return; }
+      if (had) { if (RANK[kind] > RANK[had.kind]) had.kind = kind; return; }
       made.set(key, { a, b, kind });
     };
-    for (const n of notes) {
-      for (const t of new Set(linkedTitles(n.body))) {
-        const to = titles.get(t);
-        if (to) add(byId.get(n.id), to, 'link');
-      }
-    }
-    for (const n of notes) if (parent(n)) add(byId.get(n.id), byId.get(parent(n)), 'tree');
-    // Les annonces : rattachées à leur page de veille, et à ce que leur propre page cite.
+    // Les annonces : rattachées à leur page de veille, un cran plus profond qu'elle.
     let jobs = 0;
+    const firms = new Map();
+    const jobPages = [];
     if (showJobs) {
       for (const app of state.apps ?? []) {
         if (app.closed) continue;
         const was = old.get('app:' + app.id);
         const home = byId.get(app.note_id);
         const a = jobs * 2.39996;
-        const node = { id: 'app:' + app.id, app: app.id, job: true, title: [app.company, app.title].filter(Boolean).join(' · ') || 'Annonce',
+        const label = [app.company, app.title].filter(Boolean).join(' · ') || 'Annonce';
+        const node = { id: 'app:' + app.id, app: app.id, job: true, title: label, depth: home ? home.depth + 1 : 1,
           x: was?.x ?? (home?.x ?? 0) + Math.cos(a) * 30, y: was?.y ?? (home?.y ?? 0) + Math.sin(a) * 30, vx: 0, vy: 0, deg: 0, links: 0, near: new Set(), color: JOB_COLOR };
         nodes.push(node);
         jobs++;
         if (home) add(node, home, 'tree');
-        const page = state.appNotes.find((n) => n.app_id === app.id);
-        for (const t of new Set(linkedTitles(page?.body))) {
-          const to = titles.get(t);
-          if (to) add(node, to, 'link');
+        // Une annonce se cite par « Société · Poste », ou par son seul intitulé.
+        for (const t of [label, app.title]) {
+          const key = (t ?? '').replace(/[\[\]|]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+          if (key && !titles.has(key)) titles.set(key, node);
         }
+        const firm = (app.company ?? '').trim().toLowerCase();
+        if (firm) firms.set(firm, [...(firms.get(firm) ?? []), node]);
+        jobPages.push([node, state.appNotes.find((n) => n.app_id === app.id)?.body]);
+      }
+    }
+    // Les [[liens]] écrits dans les pages, y compris dans celles des annonces.
+    for (const [node, body] of [...notes.map((n) => [byId.get(n.id), n.body]), ...jobPages]) {
+      for (const t of new Set(linkedTitles(body))) {
+        const to = titles.get(t);
+        if (to) add(node, to, 'link');
+      }
+    }
+    for (const n of notes) if (parent(n)) add(byId.get(n.id), byId.get(parent(n)), 'tree');
+    // Même société : les annonces se tiennent entre elles.
+    for (const group of firms.values()) {
+      for (let i = 0; i < group.length; i++) {
+        for (let j = i + 1; j < group.length && (group.length <= 4 || j === i + 1); j++) add(group[i], group[j], 'firm');
       }
     }
     edges = [...made.values()];
     measure();
     sig = signature();
-    const links = edges.filter((e) => e.kind === 'link').length;
+    const links = edges.filter((e) => e.kind !== 'tree').length;
     const pages = nodes.length - jobs;
     stats.textContent = `${pages} page${pages > 1 ? 's' : ''} · ${links} lien${links > 1 ? 's' : ''}` + (jobs ? ` · ${jobs} annonce${jobs > 1 ? 's' : ''}` : '');
     empty.hidden = nodes.length > 0;
@@ -131,13 +147,14 @@ export function initGraph({ state, h, openNote, openApp }) {
 
   // Ce qui change la carte : les pages, leurs titres, leurs liens, leur rangement, les annonces.
   const signature = () => state.notes.map((n) => n.id + n.title + n.parent_id + linkedTitles(n.body).join()).join('|')
-    + '#' + (state.apps ?? []).map((a) => a.id + a.title + a.note_id + a.closed).join('|');
+    + '#' + (state.apps ?? []).map((a) => a.id + a.title + a.company + a.note_id + a.closed).join('|')
+    + '#' + state.appNotes.map((n) => n.id + linkedTitles(n.body).join()).join('|');
 
   // Voisins et taille de chaque point, selon les traits affichés.
   function measure() {
     for (const n of nodes) { n.deg = 0; n.links = 0; n.near = new Set(); }
     for (const e of edges) {
-      if (e.kind === 'link') { e.a.links++; e.b.links++; }
+      if (e.kind !== 'tree') { e.a.links++; e.b.links++; }
       if (e.kind === 'tree' && !showTree) continue;
       e.a.deg++; e.b.deg++;
       e.a.near.add(e.b); e.b.near.add(e.a);
@@ -167,8 +184,8 @@ export function initGraph({ state, h, openNote, openApp }) {
       const dx = e.b.x - e.a.x;
       const dy = e.b.y - e.a.y;
       const d = Math.sqrt(dx * dx + dy * dy) || 1;
-      const want = e.kind === 'link' ? 70 : 54;
-      const f = ((d - want) / d) * (e.kind === 'link' ? 0.05 : 0.07) * alpha;
+      const want = e.kind === 'tree' ? 54 : 70;
+      const f = ((d - want) / d) * (e.kind === 'tree' ? 0.07 : 0.05) * alpha;
       e.a.vx += dx * f; e.a.vy += dy * f; e.b.vx -= dx * f; e.b.vy -= dy * f;
     }
     for (const a of nodes) {
@@ -188,6 +205,8 @@ export function initGraph({ state, h, openNote, openApp }) {
     let x0 = Infinity; let x1 = -Infinity; let y0 = Infinity; let y1 = -Infinity;
     for (const n of nodes) { x0 = Math.min(x0, n.x); x1 = Math.max(x1, n.x); y0 = Math.min(y0, n.y); y1 = Math.max(y1, n.y); }
     const k = Math.min(3, Math.min((W - 170) / Math.max(60, x1 - x0), (H - 110) / Math.max(60, y1 - y0)));
+    kfit = k; // le zoom où toute la carte tient à l'écran : la référence pour doser le détail
+    if (!now && !auto) return;
     const goal = { k, x: -((x0 + x1) / 2) * k, y: -((y0 + y1) / 2) * k };
     const s = now ? 1 : 0.12;
     view.k += (goal.k - view.k) * s; view.x += (goal.x - view.x) * s; view.y += (goal.y - view.y) * s;
@@ -196,26 +215,45 @@ export function initGraph({ state, h, openNote, openApp }) {
   const sx = (x) => W / 2 + view.x + x * view.k;
   const sy = (y) => H / 2 + view.y + y * view.k;
 
+  // Plus on recule, moins on montre de profondeur : vue d'ensemble = les dossiers et leurs pages ;
+  // en zoomant, les niveaux plus profonds (sous-pages, annonces) apparaissent en fondu, l'un après l'autre.
+  const LEVELS = [0, 0.55, 1.15, 1.6, 2.05];
+  function visibility(focus) {
+    const z = view.k / kfit;
+    const all = nodes.length <= 25;
+    for (const n of nodes) {
+      const at = LEVELS[Math.min(n.depth ?? 0, LEVELS.length - 1)];
+      const v = all ? 1 : Math.max(0, Math.min(1, (z - at) / 0.2 + (at ? 0 : 1)));
+      const goal = n === focus || n === selected || n === track || n.held || focus?.near.has(n) || selected?.near.has(n) ? 1 : v;
+      n.v = n.v === undefined ? goal : n.v + (goal - n.v) * 0.25;
+    }
+  }
+
+  const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   function draw(t) {
     // À côté d'une page ouverte, celle-ci garde juste son anneau : le reste de la carte reste lisible.
     const focus = hover ?? (split ? null : selected);
     const grow = Math.max(0.05, Math.min(1, (t - born) / 500)); // les points gonflent à l'ouverture
+    visibility(focus);
     ctx.clearRect(0, 0, W, H);
     ctx.lineCap = 'round';
     for (const e of edges) {
       if (e.kind === 'tree' && !showTree) continue;
+      const v = Math.min(e.a.v, e.b.v);
+      if (v < 0.02) continue;
       const lit = focus && (e.a === focus || e.b === focus);
-      ctx.globalAlpha = focus ? (lit ? 1 : 0.1) : e.kind === 'link' ? 0.75 : 0.4;
-      ctx.strokeStyle = e.kind === 'link' ? colors.accent : colors.line;
-      ctx.lineWidth = e.kind === 'link' ? (lit ? 2.4 : 1.6) : 1.2;
+      ctx.globalAlpha = v * (focus ? (lit ? 1 : 0.1) : e.kind === 'tree' ? 0.4 : 0.75);
+      ctx.strokeStyle = e.kind === 'link' ? colors.accent : e.kind === 'firm' ? JOB_COLOR : colors.line;
+      ctx.lineWidth = e.kind === 'tree' ? 1.2 : lit ? 2.4 : 1.6;
       ctx.beginPath(); ctx.moveTo(sx(e.a.x), sy(e.a.y)); ctx.lineTo(sx(e.b.x), sy(e.b.y)); ctx.stroke();
     }
     const scale = Math.max(0.55, Math.min(1.5, view.k));
     const labels = [];
     for (const n of nodes) {
+      if (n.v < 0.02) continue;
       const lit = !focus || n === focus || focus.near.has(n);
-      const r = n.r * scale * grow;
-      ctx.globalAlpha = lit ? 1 : 0.18;
+      const r = n.r * scale * grow * (0.6 + 0.4 * n.v);
+      ctx.globalAlpha = n.v * (lit ? 1 : 0.18);
       ctx.fillStyle = n.color ?? colors.muted;
       ctx.beginPath();
       if (n.job) ctx.roundRect(sx(n.x) - r * 0.85, sy(n.y) - r * 0.85, r * 1.7, r * 1.7, r * 0.35);
@@ -223,14 +261,24 @@ export function initGraph({ state, h, openNote, openApp }) {
       ctx.fill();
       if (n === focus || n === selected) { ctx.lineWidth = 3; ctx.strokeStyle = colors.text; ctx.stroke(); }
       const strong = (focus && lit) || n === selected;
-      if (strong || (!focus && (nodes.length <= 30 || view.k > 0.95 || n.deg >= 3))) labels.push([n, r, strong]);
+      if (strong || (!focus && n.v > 0.3)) labels.push([n, r, strong]);
     }
+    // Les noms ne se recouvrent jamais : le plus important d'abord (page allumée, puis la moins profonde,
+    // puis la plus reliée) ; un nom qui tomberait sur un autre attend qu'on zoome.
+    labels.sort((a, b) => Number(b[0] === focus || b[0] === selected) - Number(a[0] === focus || a[0] === selected)
+      || Number(b[2]) - Number(a[2]) || (a[0].depth ?? 0) - (b[0].depth ?? 0) || b[0].deg - a[0].deg);
+    const taken = [];
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     for (const [n, r, strong] of labels) {
-      ctx.globalAlpha = strong ? 1 : Math.min(1, Math.max(0.35, view.k)) * grow;
-      ctx.font = `${n === focus ? 700 : 500} ${n === focus ? 14 : 12}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+      const top = n === focus || n === selected;
+      ctx.font = `${top ? 700 : n.depth ? 500 : 700} ${top ? 14 : n.depth ? 12 : 13}px ${FONT}`;
       const text = n.title.length > 30 ? n.title.slice(0, 29) + '…' : n.title;
       const x = sx(n.x); const y = sy(n.y) + r + 4;
+      const w = ctx.measureText(text).width / 2 + 5;
+      const box = [x - w, y - 2, x + w, y + 18];
+      if (!top && taken.some((o) => box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1])) continue;
+      taken.push(box);
+      ctx.globalAlpha = (strong ? 1 : n.v) * grow;
       ctx.lineWidth = 4; ctx.strokeStyle = colors.bg; ctx.lineJoin = 'round';
       ctx.strokeText(text, x, y);
       ctx.fillStyle = strong || n.deg ? colors.text : colors.muted;
@@ -242,9 +290,9 @@ export function initGraph({ state, h, openNote, openApp }) {
   function loop(t) {
     if (root.hidden) return;
     if (alpha > 0.02) { tick(); tick(); }
-    if (auto) fit();
-    else if (track) { // la carte suit la page demandée pendant que les points finissent de se placer
-      view.k += (1.5 - view.k) * 0.12;
+    fit();
+    if (!auto && track) { // la carte suit la page demandée pendant que les points finissent de se placer
+      view.k += (Math.max(1.5, kfit * 1.3) - view.k) * 0.12;
       view.x += (-track.x * view.k - view.x) * 0.18;
       view.y += (-track.y * view.k - view.y) * 0.18;
     }
@@ -268,13 +316,14 @@ export function initGraph({ state, h, openNote, openApp }) {
   function hit(p) {
     let best = null; let bd = Infinity;
     for (const n of nodes) {
+      if ((n.v ?? 1) < 0.5) continue; // un point encore estompé ne s'attrape pas
       const d = Math.hypot(sx(n.x) - p.x, sy(n.y) - p.y);
       if (d < Math.max(18, n.r * view.k + 8) && d < bd) { best = n; bd = d; }
     }
     return best;
   }
   function zoom(p, factor) {
-    const k = Math.max(0.15, Math.min(4, view.k * factor));
+    const k = Math.max(0.15, Math.min(7, view.k * factor));
     const w = world(p);
     view.k = k;
     view.x = p.x - W / 2 - w.x * k; view.y = p.y - H / 2 - w.y * k;

@@ -1056,3 +1056,6 @@ body.ios .kbd-bar .kbd-done { display: none; }
   border-radius: 2px; background: var(--muted); opacity: .35; transition: opacity .15s, height .15s, margin-top .15s, background .15s;
 }
 .graph-grip:hover::after, .graph-grip.on::after { opacity: 1; height: 72px; margin-top: -36px; background: var(--accent); }
+
+/* Suggestion d'une autre candidature, dans la page d'une candidature. */
+.chip.page.job { border-color: #f0a020; }
