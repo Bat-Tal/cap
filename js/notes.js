@@ -197,7 +197,18 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
         made = true;
       }
     }
-    return made;
+    // Les tâches dont la ligne a été effacée au clavier quittent aussi la to-do, sauf si leur titre
+    // est toujours écrit quelque part dans le texte (ligne retapée ou déplacée entre-temps).
+    let gone = 0;
+    for (const id of [...dropped]) {
+      dropped.delete(id);
+      const t = tasksOf(note.id).find((x) => x.id === id);
+      if (!t || inBody.has(t.title.trim().toLowerCase())) continue;
+      await store.remove(id);
+      gone += 1;
+    }
+    if (gone) toast(gone > 1 ? `${gone} tâches supprimées 🗑️` : 'Tâche supprimée 🗑️');
+    return made || gone > 0;
   }
 
   const saveExpanded = () => localStorage.setItem(OPEN_KEY, JSON.stringify([...expanded]));
@@ -408,7 +419,11 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
   // Ce qu'on a choisi avec # ou | sur la ligne en cours attend, rangé sous le titre de la tâche,
   // que la ligne devienne (ou retrouve) sa tâche dans syncTasks().
   const pending = new Map();
+  // Tâches dont la ligne vient d'être effacée du texte (ou a perdu son rond) : syncTasks() les supprime,
+  // sinon elles reviendraient sous le texte, dans « Autres tâches ».
+  const dropped = new Set();
   function stash() {
+    if (ta?.task && current && !TASK_RE.test(lines()[lineIdx] ?? '')) dropped.add(ta.task.id);
     const title = ta && (lines()[lineIdx] ?? '').match(TASK_RE)?.[1];
     if (!title || !current) return;
     const renamed = ta.task && ta.task.title.trim() !== title;
@@ -1078,10 +1093,15 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     return parts.length ? parts : null;
   }
 
-  function deletePicked() {
+  // drop : les tâches dont la ligne part en entier sont supprimées (effacement au clavier). Un « couper »
+  // les garde : la ligne collée ailleurs retrouve sa tâche.
+  function deletePicked(drop = false) {
     const parts = pickedLines();
     if (!parts) return false;
     const arr = lines();
+    const erased = !drop ? [] : parts.filter((p) => p.full && p.text === p.full)
+      .map((p) => (arr[p.i] ?? '').match(TASK_RE)?.[1].toLowerCase()).filter(Boolean)
+      .map((key) => tasksOf(current).find((x) => x.title.trim().toLowerCase() === key)).filter(Boolean);
     const first = parts[0];
     const last = parts[parts.length - 1];
     // Ce qui reste d'un paragraphe du bord : null s'il part en entier, intact si rien n'y est vraiment pris
@@ -1108,6 +1128,7 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     arr.splice(first.i, last.i - first.i + 1, ...kept.filter((x) => x != null));
     if (!arr.length) arr.push('');
     if (arr.join('\n') === holder.value) return false;
+    for (const t of erased) dropped.add(t.id);
     setLines(arr);
     touched();
     window.getSelection().removeAllRanges();
@@ -1118,7 +1139,7 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
   }
 
   document.addEventListener('keydown', (e) => {
-    if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.metaKey && !e.altKey && pickedLines() && deletePicked()) e.preventDefault();
+    if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.metaKey && !e.altKey && pickedLines() && deletePicked(true)) e.preventDefault();
   });
   document.addEventListener('cut', (e) => {
     if (!pickedLines()) return;
