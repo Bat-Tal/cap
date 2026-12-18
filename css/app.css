@@ -973,7 +973,7 @@ details.job-group:not([open]) summary { margin-bottom: 0; }
 
 /* ---------- Barre de touches au-dessus du clavier (téléphone, pendant qu'on écrit une note) ---------- */
 .kbd-bar {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 70;
+  flex: none;
   display: flex; align-items: center; gap: 4px; padding: 5px 8px;
   background: var(--card); border-top: 1px solid var(--line);
   overflow-x: auto; scrollbar-width: none; touch-action: manipulation;
@@ -987,5 +987,9 @@ details.job-group:not([open]) summary { margin-bottom: 0; }
 .kbd-bar button:active { background: var(--accent); color: #fff; transform: scale(.94); }
 .kbd-bar .kbd-done { background: none; color: var(--accent); font-size: 15px; }
 .kbd-bar:not(.in-line) .only-line { display: none; }
-/* Le bas de la note reste atteignable derrière la barre. */
-body.kbd-on #note-main { padding-bottom: 72px; }
+/* Clavier affiché : l'app tient dans la partie visible de l'écran, la barre de navigation s'efface. */
+body.kbd-open { top: var(--vv-top, 0px); bottom: auto; height: var(--vv-h, 100%); }
+@media (max-width: 899px) { body.kbd-open .tabbar { display: none; } }
+/* Sur iPhone, la barre flottante du système recouvre le bas de l'écran visible : la nôtre passe au-dessus. */
+body.ios.kbd-open .kbd-bar { margin-bottom: 62px; }
+body.ios .kbd-bar .kbd-done { display: none; }

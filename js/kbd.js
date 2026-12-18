@@ -85,11 +85,25 @@ export function initKbd(h) {
   });
 
   const vv = window.visualViewport;
-  // La barre colle au bord haut du clavier : le bas de la partie visible de l'écran.
+  const root = document.documentElement;
+  // iPhone et iPad posent leur propre barre flottante (champ précédent, suivant, valider) au-dessus du
+  // clavier ; une page web ne peut pas la retirer. La nôtre se range juste au-dessus, sans son « OK ».
+  const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  document.body.classList.toggle('ios', ios);
+
+  // Clavier affiché : l'app se réduit à la partie visible de l'écran, au-dessus du clavier, et la barre
+  // de navigation s'efface. La barre de touches est alors simplement la dernière ligne de l'app.
   function place() {
+    const open = !!vv && vv.height < root.clientHeight - 120;
+    document.body.classList.toggle('kbd-open', open);
+    if (open) {
+      root.style.setProperty('--vv-top', vv.offsetTop + 'px');
+      root.style.setProperty('--vv-h', vv.height + 'px');
+    } else {
+      root.style.removeProperty('--vv-top');
+      root.style.removeProperty('--vv-h');
+    }
     if (bar.hidden) return;
-    const gap = vv ? Math.max(0, innerHeight - vv.height - vv.offsetTop) : 0;
-    bar.style.bottom = gap + 'px';
     // La ligne en cours reste lisible au-dessus de la barre.
     const el = field();
     const main = document.getElementById('note-main');
