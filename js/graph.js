@@ -354,8 +354,8 @@ export function initGraph({ state, h, openNote, openApp }) {
 
   const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   function draw(t) {
-    // À côté d'une page ouverte, celle-ci garde juste son anneau : le reste de la carte reste lisible.
-    const focus = hover ?? (split ? null : selected);
+    // La page ouverte ou survolée met son réseau en avant : elle et ses pages reliées restent nettes, le reste s'estompe.
+    const focus = hover ?? selected;
     const grow = Math.max(0.05, Math.min(1, (t - born) / 500)); // les points gonflent à l'ouverture
     visibility(focus);
     ctx.clearRect(0, 0, W, H);
