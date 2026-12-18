@@ -89,6 +89,21 @@ function editSub(task, sub, span) {
     // Entrée enregistre et ouvre la sous-tâche suivante, comme une liste qui continue.
     if (e.key === 'Enter') { e.preventDefault(); const keep = !!input.value.trim(); await finish(true); if (keep) newSub(task.id, sub.i + 1); }
     else if (e.key === 'Escape') finish(false);
+    else if (e.key === 'Backspace' && input.selectionStart === 0 && input.selectionEnd === 0) {
+      // Retour arrière au début du titre : le rond s'en va, la sous-tâche devient une ligne du détail,
+      // comme une tâche redevient une ligne ordinaire.
+      e.preventDefault();
+      if (over) return;
+      over = true;
+      const title = input.value.replace(/\s+/g, ' ').trim();
+      const lines = (task.notes ?? '').split('\n');
+      lines.splice(sub.i, 1);
+      const detail = lines.filter((l) => !SUB_RE.test(l)).join('\n').trim();
+      const notes = [detail, title, ...lines.filter((l) => SUB_RE.test(l))].filter(Boolean).join('\n');
+      await store.update(task.id, { notes });
+      await refresh();
+      openDetail(task.id, title.length);
+    }
   });
   input.addEventListener('blur', () => finish(true));
   span.replaceWith(input);
@@ -124,28 +139,70 @@ function newSub(taskId, at) {
     e.stopPropagation();
     if (e.key === 'Enter') { e.preventDefault(); finish(true); }
     else if (e.key === 'Escape') { over = true; el.remove(); }
+    // Retour arrière sur une sous-tâche encore vide : le rond s'en va, on écrit dans le détail.
+    else if (e.key === 'Backspace' && !input.value) { e.preventDefault(); over = true; el.remove(); openDetail(taskId, 0, true); }
   });
   input.addEventListener('blur', () => finish(false));
   input.focus();
 }
 
+// Ouvre en écriture le détail d'une tâche posée dans une page, curseur à « fromEnd » caractères de la fin.
+// Sans détail encore, une zone vide s'ouvre au-dessus des sous-tâches ; « fresh » commence une nouvelle ligne.
+function openDetail(taskId, fromEnd = 0, fresh = false) {
+  const row = document.querySelector(`#note-view .task[data-id="${taskId}"]`);
+  const task = state.tasks.find((t) => t.id === taskId);
+  if (!row || !task) return;
+  const text = (task.notes ?? '').split('\n').filter((l) => !SUB_RE.test(l)).join('\n').trim();
+  let el = row.querySelector('.inline-detail');
+  if (!el) {
+    el = h('div', { class: 'detail inline-detail' });
+    const body = row.querySelector('.body');
+    body.insertBefore(el, body.querySelector('.subs'));
+  }
+  editDetail(task, text, el, fromEnd, fresh && !!text);
+}
+
 // Le détail d'une tâche devient une zone de saisie où Entrée va à la ligne : un clic ailleurs
 // enregistre, Échap annule. Les sous-tâches ne bougent pas.
-function editDetail(task, text, el) {
+function editDetail(task, text, el, fromEnd = 0, fresh = false) {
   const area = h('textarea', { class: 'detail-input', rows: String(Math.max(1, text.split('\n').length)), 'aria-label': 'Détail de la tâche' });
-  area.value = text;
+  area.value = text + (fresh ? '\n' : '');
+  area.rows = Math.max(1, area.value.split('\n').length);
   let over = false;
   const finish = async (save) => {
     if (over) return;
     over = true;
     const next = area.value.trim();
-    if (!save || next === text) return area.replaceWith(el);
+    if (!save || next === text) { area.replaceWith(el); if (!text) el.remove(); return; }
     const kept = (task.notes ?? '').split('\n').filter((l) => SUB_RE.test(l));
     await store.update(task.id, { notes: [next, ...kept].filter(Boolean).join('\n') });
     await refresh();
   };
   area.addEventListener('click', (e) => e.stopPropagation());
-  area.addEventListener('input', () => { area.rows = Math.max(1, area.value.split('\n').length); });
+  area.addEventListener('input', async () => {
+    area.rows = Math.max(1, area.value.split('\n').length);
+    // « [] » tapé en début de ligne : la ligne quitte le détail et devient tout de suite une sous-tâche
+    // avec son rond, où la saisie continue.
+    const v = area.value;
+    const c = area.selectionStart;
+    const from = v.lastIndexOf('\n', c - 1) + 1;
+    const to = v.indexOf('\n', c) < 0 ? v.length : v.indexOf('\n', c);
+    const m = v.slice(from, to).match(/^\s*\[ ?\]\s?(.*)$/);
+    if (!m || over) return;
+    over = true;
+    const title = m[1].replace(/\s+/g, ' ').trim();
+    const detail = (v.slice(0, from) + v.slice(Math.min(v.length, to + 1))).trim();
+    const kept = (task.notes ?? '').split('\n').filter((l) => SUB_RE.test(l));
+    if (title) kept.push(`[ ] ${title}`);
+    const notes = [detail, ...kept].filter(Boolean).join('\n');
+    if (notes !== (task.notes ?? '')) await store.update(task.id, { notes });
+    await refresh();
+    if (!title) return newSub(task.id, Infinity);
+    const made = [...document.querySelectorAll(`#note-view .task[data-id="${task.id}"] .sub`)].pop();
+    made?.click();
+    const input = made?.querySelector('.sub-input');
+    input?.setSelectionRange(0, 0);
+  });
   area.addEventListener('keydown', (e) => {
     e.stopPropagation();
     if (e.key === 'Escape') finish(false);
@@ -153,7 +210,8 @@ function editDetail(task, text, el) {
   area.addEventListener('blur', () => finish(true));
   el.replaceWith(area);
   area.focus();
-  area.setSelectionRange(area.value.length, area.value.length);
+  const at = Math.max(0, area.value.length - fromEnd);
+  area.setSelectionRange(at, at);
 }
 
 // inline : version dépouillée, posée dans le texte d'une note (le rond suffit à dire que c'est une tâche).

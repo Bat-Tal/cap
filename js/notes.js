@@ -436,7 +436,11 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     const mark = taskPre(ta.value) ? hl.querySelector('.hl-mark') : null;
     // En retrait sous une tâche, la ligne prend tout de suite la place du contenu de la tâche
     // (dès le Tab, sans attendre de la quitter) : sous-tâche avec son petit rond, ou détail.
-    const inTask = isNested(lines(), lineIdx);
+    // Une ligne en retrait encore vide (juste après Tab puis retour arrière) compte déjà : sinon elle
+    // ne prendrait sa place qu'à la première lettre tapée.
+    const all = lines();
+    const blank = /^\s+$/.test(ta.value) && lineIdx > 0 && (TASK_RE.test(all[lineIdx - 1]) || isNested(all, lineIdx - 1));
+    const inTask = blank || isNested(all, lineIdx);
     const nested = !!mark && inTask;
     wrap?.classList.toggle('ln-nested', inTask);
     box.classList.toggle('is-task', !!mark);
