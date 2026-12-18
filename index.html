@@ -186,8 +186,11 @@
   <section class="screen" id="screen-note" hidden>
     <header class="top note-bar">
       <button id="note-back" class="ghost">‹ <span id="note-back-label">Notes</span></button>
-      <span class="spacer"></span>
+      <span class="spacer note-bar-title" id="note-bar-title" aria-hidden="true"><b></b></span>
       <span id="note-saved" class="sub"></span>
+      <button id="note-map" class="note-map" aria-label="Voir cette page dans la carte" title="Voir dans la carte">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M7 7l9-1M7 8l4 9M12 17l5-10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/><circle cx="6" cy="7" r="2.6" fill="currentColor"/><circle cx="18" cy="6" r="2.6" fill="currentColor"/><circle cx="12" cy="18" r="2.6" fill="currentColor"/></svg>
+      </button>
       <button id="note-fav" class="fav" aria-label="Favorite">☆</button>
       <button id="note-delete" class="danger">Supprimer</button>
     </header>

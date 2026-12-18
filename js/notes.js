@@ -278,6 +278,7 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     if (!note.app_id) localStorage.setItem(RECENT_KEY, JSON.stringify([id, ...readIds(RECENT_KEY).filter((x) => x !== id)].slice(0, 12)));
     show('note'); // redessine la page via renderTasks()
     $('note-main').scrollTop = 0;
+    barTitle();
     if (!note.title && !note.body) $('note-title').focus();
     return true;
   }
@@ -1003,7 +1004,23 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
 
   // ----- Événements -----
 
-  $('note-title').addEventListener('input', () => { grow(); touched(); });
+  // Le nom de la page monte dans la barre du haut à mesure que son titre sort de l'écran, et redescend
+  // quand il revient : l'effet suit le défilement, il ne se déclenche pas d'un coup.
+  function barTitle() {
+    const note = get(current);
+    const bar = $('note-bar-title');
+    if (!note) return bar.style.setProperty('--p', 0);
+    const ref = note.app_id ? $('note-app') : $('note-title');
+    const box = ref.getBoundingClientRect();
+    const span = note.app_id ? Math.min(box.height, 56) : box.height;
+    const edge = $('note-main').getBoundingClientRect().top;
+    const p = span ? Math.max(0, Math.min(1, (edge - box.top) / span)) : 0;
+    bar.firstElementChild.textContent = (note.app_id ? note.title : $('note-title').value) || 'Sans titre';
+    bar.style.setProperty('--p', p.toFixed(3));
+  }
+  $('note-main').addEventListener('scroll', barTitle, { passive: true });
+
+  $('note-title').addEventListener('input', () => { grow(); touched(); barTitle(); });
   $('note-title').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); startEditing(); }
   });

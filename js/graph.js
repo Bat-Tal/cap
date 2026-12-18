@@ -35,6 +35,7 @@ export function initGraph({ state, h, openNote, openApp }) {
   let showJobs = true;
   let split = false; // une note est ouverte à gauche, la carte reste à droite
   let sig = '';
+  let track = null; // point que la carte garde au centre, tant qu'on ne la déplace pas
   let alpha = 0; // chaleur de la simulation : elle se calme toute seule
   let view = { k: 1, x: 0, y: 0 }; // zoom et décalage ; l'origine du monde est au centre de l'écran
   let auto = true; // tant qu'on n'a pas bougé la carte, elle se cadre toute seule
@@ -240,6 +241,11 @@ export function initGraph({ state, h, openNote, openApp }) {
     if (root.hidden) return;
     if (alpha > 0.02) { tick(); tick(); }
     if (auto) fit();
+    else if (track) { // la carte suit la page demandée pendant que les points finissent de se placer
+      view.k += (1.5 - view.k) * 0.12;
+      view.x += (-track.x * view.k - view.x) * 0.18;
+      view.y += (-track.y * view.k - view.y) * 0.18;
+    }
     draw(t);
     frame = requestAnimationFrame(loop);
   }
@@ -271,6 +277,7 @@ export function initGraph({ state, h, openNote, openApp }) {
     view.k = k;
     view.x = p.x - W / 2 - w.x * k; view.y = p.y - H / 2 - w.y * k;
     auto = false;
+    track = null;
   }
 
   function select(n) {
@@ -282,14 +289,15 @@ export function initGraph({ state, h, openNote, openApp }) {
   }
   const wide = () => innerWidth >= 900;
   // Sur grand écran, la page s'ouvre à gauche et la carte reste à droite ; sur téléphone, la page prend la place.
+  function enterSplit() {
+    if (split) return;
+    split = true;
+    root.classList.add('split');
+    document.body.classList.add('graph-split');
+    auto = true;
+  }
   async function go(n) {
-    if (!wide()) close();
-    else if (!split) {
-      split = true;
-      root.classList.add('split');
-      document.body.classList.add('graph-split');
-      auto = true;
-    }
+    if (wide()) enterSplit(); else close();
     select(n);
     await (n.job ? openApp(n.app) : openNote(n.id));
   }
@@ -337,6 +345,7 @@ export function initGraph({ state, h, openNote, openApp }) {
     } else if (grab.moved > 4) {
       view.x += p.x - grab.last.x; view.y += p.y - grab.last.y;
       auto = false;
+      track = null;
     }
     grab.last = p;
   });
@@ -367,6 +376,7 @@ export function initGraph({ state, h, openNote, openApp }) {
     build();
     alpha = 1;
     auto = true;
+    track = null;
   });
   // La note ouverte à côté a pu gagner un lien ou un titre : la carte se remet à jour quand on y revient.
   canvas.addEventListener('pointerenter', () => {
@@ -384,6 +394,7 @@ export function initGraph({ state, h, openNote, openApp }) {
     measure();
     alpha = 1;
     auto = true;
+    track = null;
   });
 
   const onKey = (e) => { if (e.key === 'Escape') close(); };
@@ -393,6 +404,7 @@ export function initGraph({ state, h, openNote, openApp }) {
     colors = { bg: css('--bg'), text: css('--text'), muted: css('--muted'), line: css('--muted'), accent: css('--accent') };
     root.hidden = false;
     split = false;
+    track = null;
     select(null);
     hover = null;
     build();
@@ -420,5 +432,20 @@ export function initGraph({ state, h, openNote, openApp }) {
     document.removeEventListener('keydown', onKey);
   }
 
-  return { open, close, isSplit: () => split };
+  // Depuis une page : la carte s'ouvre centrée sur elle (à côté de la page sur grand écran).
+  function focusOn(noteId) {
+    const note = [...state.notes, ...state.appNotes].find((n) => n.id === noteId);
+    if (!note) return;
+    if (root.hidden) open();
+    if (note.app_id && !showJobs) jobsToggle.click();
+    if (wide()) { enterSplit(); resize(); }
+    const n = nodes.find((x) => x.id === (note.app_id ? 'app:' + note.app_id : note.id));
+    if (!n) return;
+    select(n);
+    track = n;
+    auto = false;
+    view.x = -n.x * view.k; view.y = -n.y * view.k;
+  }
+
+  return { open, close, focusOn, isSplit: () => split };
 }

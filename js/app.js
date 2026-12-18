@@ -1246,6 +1246,7 @@ graph = initGraph({
   },
 });
 $('note-graph').addEventListener('click', () => graph.open());
+$('note-map').addEventListener('click', () => graph.focusOn(notes.current()));
 const settings = initSettings({ push, isLocal, toast });
 const jobs = initJobs({ state, store, refresh, toast, show, openNote: (id) => notes.open(id), currentNote: () => notes.current(), forgetNote: () => notes.forget() });
 const time = initTime({ state, store, refresh, toast });

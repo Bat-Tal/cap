@@ -1036,3 +1036,13 @@ body.ios .kbd-bar .kbd-done { display: none; }
   body.graph-split .top, body.graph-split main, body.graph-split .add { padding-left: 28px; padding-right: 28px; }
   .graph.split { left: 46vw; border-left: 1px solid var(--line); animation: none; }
 }
+
+/* Nom de la page dans la barre du haut : il monte quand le titre sort de l'écran (--p de 0 à 1, au fil du défilement). */
+.note-bar-title { min-width: 0; overflow: hidden; align-self: stretch; display: flex; align-items: center; }
+.note-bar-title b {
+  display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-weight: 700; font-size: 16px;
+  opacity: var(--p, 0); transform: translateY(calc((1 - var(--p, 0)) * 120%));
+}
+.note-map { flex: none; min-height: 40px; min-width: 36px; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+.note-map:active { color: var(--accent); transform: scale(.9); }
