@@ -929,6 +929,22 @@ function suggestAdd() {
       mk.q && !noteNamed(mk.q) ? chip(' create', pick(() => { d.note = { label: mk.q }; }), `+ Créer « ${mk.q} »`) : '',
     ].filter(Boolean);
   }
+  // « [[ » cite une page dans le titre, comme dans une note.
+  const caret = input.selectionStart ?? input.value.length;
+  const before = input.value.slice(0, caret);
+  const link = before.match(/\[\[([^\[\]|]*)$/);
+  if (link) {
+    chips = notes.linkChoices(link[1].trim().toLowerCase()).map((x) => chip(' page' + (x.job ? ' is-job' : ''), () => {
+      let rest = input.value.slice(caret);
+      const close = rest.match(/^[^\[\]]*\]\]/);
+      if (close) rest = rest.slice(close[0].length);
+      const head = before.slice(0, link.index) + `[[${x.title}]]`;
+      input.value = head + rest;
+      input.focus();
+      input.setSelectionRange(head.length, head.length);
+      box.hidden = true;
+    }, h('span', { class: 'wl-icon', html: NOTE_SVG }), x.title));
+  }
   box.replaceChildren(...chips);
   box.hidden = !chips.length;
 }

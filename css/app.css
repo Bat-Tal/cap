@@ -1162,3 +1162,6 @@ body.ios .kbd-bar .kbd-done { display: none; }
 .event.just-done .event-done i { animation: checkpop .4s cubic-bezier(.3,1.6,.5,1); }
 .event.just-done { animation: fadeaway .35s .35s forwards; }
 @media (prefers-reduced-motion: reduce) { .event.just-done, .event.just-done .event-done i { animation: none; } }
+
+/* Champ « + Ajouter une tâche » d'une page : propositions (# | [[) et propriétés choisies, sous le champ. */
+.note-add .chips { margin-top: 8px; }

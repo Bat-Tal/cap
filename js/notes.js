@@ -1364,13 +1364,73 @@ export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTas
     else show('notes');
   });
 
+  // Le champ « + Ajouter une tâche » parle comme une ligne de tâche : « # » le domaine, « | » la date, « [[ » une page.
+  const addDraft = {};
+  function paintAddDraft() {
+    const d = DOMAINS.find((x) => x.id === addDraft.domain);
+    $('note-add-attrs').replaceChildren(...[
+      d && h('button', { type: 'button', class: 'chip on', title: 'Retirer', onclick: () => { delete addDraft.domain; paintAddDraft(); } }, h('span', { class: 'dot ' + d.id }), d.label, ' ×'),
+      addDraft.due && h('button', { type: 'button', class: 'chip on', title: 'Retirer', onclick: () => { delete addDraft.due; paintAddDraft(); } }, label(addDraft.due), ' ×'),
+    ].filter(Boolean));
+    $('note-add-attrs').hidden = !d && !addDraft.due;
+  }
+  function suggestAdd() {
+    const input = $('note-add-input');
+    const box = $('note-add-suggest');
+    const caret = input.selectionStart ?? input.value.length;
+    const before = input.value.slice(0, caret);
+    const chip = (cls, onclick, ...kids) => h('button', { type: 'button', class: 'chip' + cls, onclick }, ...kids);
+    let chips = [];
+    const link = before.match(/\[\[([^\[\]|]*)$/);
+    if (link) {
+      chips = linkChoices(link[1].trim().toLowerCase()).map((x) => chip(' page' + (x.job ? ' is-job' : ''), () => {
+        let rest = input.value.slice(caret);
+        const close = rest.match(/^[^\[\]]*\]\]/);
+        if (close) rest = rest.slice(close[0].length);
+        const head = before.slice(0, link.index) + `[[${x.title}]]`;
+        input.value = head + rest;
+        input.focus();
+        input.setSelectionRange(head.length, head.length);
+        box.hidden = true;
+      }, h('span', { class: 'wl-icon', html: NOTE_SVG }), x.title));
+    } else {
+      const mk = findMarker(input.value, caret, { note: false });
+      const pick = (attrs) => () => {
+        Object.assign(addDraft, attrs);
+        const r = stripMarker(input.value, mk);
+        input.value = r.value;
+        input.focus();
+        input.setSelectionRange(r.caret, r.caret);
+        box.hidden = true;
+        paintAddDraft();
+      };
+      if (mk?.kind === 'domain') chips = domainChoices(mk.q).map((d) => chip('', pick({ domain: d.id }), h('span', { class: 'dot ' + d.id }), d.label));
+      else if (mk?.kind === 'date') chips = dateChoices(mk.q).map((c) => chip('', pick({ due: c.value }), c.label));
+    }
+    box.replaceChildren(...chips);
+    box.hidden = !chips.length;
+  }
+  for (const type of ['input', 'click']) $('note-add-input').addEventListener(type, suggestAdd);
+  $('note-add-input').addEventListener('keyup', (e) => { if (e.key !== 'Enter') suggestAdd(); });
+  // Entrée valide la première proposition tant que des puces sont ouvertes.
+  $('note-add-input').addEventListener('keydown', (e) => {
+    const first = !$('note-add-suggest').hidden && $('note-add-suggest').querySelector('button');
+    if (e.key === 'Enter' && first) { e.preventDefault(); first.click(); }
+    else if (e.key === 'Escape') $('note-add-suggest').hidden = true;
+  });
+  for (const id of ['note-add-suggest', 'note-add-attrs']) $(id).addEventListener('pointerdown', (e) => e.preventDefault()); // le champ garde le curseur
+
   $('note-add').addEventListener('submit', async (e) => {
     e.preventDefault();
     const input = $('note-add-input');
     const title = input.value.trim();
     if (!title || !current) return;
-    await store.add({ title, note_id: current, domain: get(current)?.app_id ? 'candidatures' : 'perso', due: null });
+    await store.add({ title, note_id: current, domain: addDraft.domain ?? (get(current)?.app_id ? 'candidatures' : 'perso'), due: addDraft.due ?? null });
     input.value = '';
+    delete addDraft.domain;
+    delete addDraft.due;
+    paintAddDraft();
+    $('note-add-suggest').hidden = true;
     await refresh();
     input.focus();
   });
