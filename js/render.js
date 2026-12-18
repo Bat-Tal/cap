@@ -33,9 +33,11 @@ function inline(text, ctx) {
       const target = ctx.resolve(title);
       // Deux apparences : une sous-page de la note (rangement) ou un lien vers ailleurs (maillage).
       const isPage = target && ctx.isChild?.(target);
+      // Un lien vers une candidature prend l'orange des annonces de la carte.
+      const isJob = !!target && !!(target.app_id || target.pending);
       out.push(h('button', {
         type: 'button',
-        class: 'wikilink' + (isPage ? ' page-link' : '') + (target ? '' : ' ghost-link'),
+        class: 'wikilink' + (isPage ? ' page-link' : '') + (isJob ? ' to-job' : '') + (target ? '' : ' ghost-link'),
         title: target ? '' : "Cette note n'existe pas encore : touche pour la créer",
         onclick: (e) => { e.stopPropagation(); ctx.onLink(title, target); },
       }, isPage && h('span', { class: 'wl-icon', html: NOTE_SVG }), alias || title));
@@ -127,7 +129,7 @@ export function highlight(line, ctx) {
   for (const m of rest.matchAll(/\[\[([^\[\]\n|]*)(?:\|[^\[\]\n]*)?\]\]/g)) {
     if (m.index > last) out.push(rest.slice(last, m.index));
     const target = m[1].trim() ? ctx.resolve(m[1]) : null;
-    out.push(h('span', { class: target ? (ctx.isChild?.(target) ? 'hl-page' : 'hl-link') : 'hl-ghost' }, m[0]));
+    out.push(h('span', { class: target ? (target.app_id || target.pending ? 'hl-job' : ctx.isChild?.(target) ? 'hl-page' : 'hl-link') : 'hl-ghost' }, m[0]));
     last = m.index + m[0].length;
   }
   if (last < rest.length) out.push(rest.slice(last));

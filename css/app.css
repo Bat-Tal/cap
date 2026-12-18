@@ -1068,3 +1068,8 @@ body.ios .kbd-bar .kbd-done { display: none; }
 /* Candidature dans les résultats de recherche. */
 .found-app-dot { flex: none; width: 12px; height: 12px; border-radius: 4px; background: #f0a020; margin: 4px 4px 0; }
 .found-app.closed { opacity: .6; }
+
+/* Lien vers une candidature : l'orange des annonces de la carte, assombri pour rester lisible en texte. */
+.wikilink.to-job, .hl-job { color: color-mix(in srgb, #f0a020 72%, var(--text)); }
+.wikilink.to-job { text-decoration-color: #f0a020; }
+.chip.page.is-job { color: color-mix(in srgb, #f0a020 72%, var(--text)); background: color-mix(in srgb, #f0a020 14%, transparent); }
