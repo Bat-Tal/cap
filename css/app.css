@@ -990,6 +990,5 @@ details.job-group:not([open]) summary { margin-bottom: 0; }
 /* Clavier affiché : l'app tient dans la partie visible de l'écran, la barre de navigation s'efface. */
 body.kbd-open { top: var(--vv-top, 0px); bottom: auto; height: var(--vv-h, 100%); }
 @media (max-width: 899px) { body.kbd-open .tabbar { display: none; } }
-/* Sur iPhone, la barre flottante du système recouvre le bas de l'écran visible : la nôtre passe au-dessus. */
-body.ios.kbd-open .kbd-bar { margin-bottom: 62px; }
+/* Sur iPhone, l'écran visible s'arrête déjà au-dessus de la barre flottante du système : pas de marge à ajouter. */
 body.ios .kbd-bar .kbd-done { display: none; }
