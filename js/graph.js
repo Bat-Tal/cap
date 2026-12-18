@@ -70,7 +70,7 @@ export function initGraph({ state, h, openNote, openApp }) {
   let seenStatus = new Set();
   let split = false; // une note est ouverte à gauche, la carte reste à droite
   let sig = '';
-  let kfit = 1;
+  let kfit = 1; let kfull = 1;
   let track = null; // point que la carte garde au centre, tant qu'on ne la déplace pas
   let alpha = 0; // chaleur de la simulation : elle se calme toute seule
   // Écartement des points, réglé au curseur : 0 au milieu (la distance d'origine), de -1 (serré) à 1 (écarté).
@@ -309,7 +309,9 @@ export function initGraph({ state, h, openNote, openApp }) {
     if (!nodes.length || !W) return;
     let x0 = Infinity; let x1 = -Infinity; let y0 = Infinity; let y1 = -Infinity;
     for (const n of nodes) { x0 = Math.min(x0, n.x); x1 = Math.max(x1, n.x); y0 = Math.min(y0, n.y); y1 = Math.max(y1, n.y); }
-    const k = Math.min(3, Math.min((W - 170) / Math.max(60, x1 - x0), (H - 110) / Math.max(60, y1 - y0)));
+    const whole = Math.min((W - 170) / Math.max(60, x1 - x0), (H - 110) / Math.max(60, y1 - y0));
+    kfull = whole; // le zoom où la carte remplit l'écran, sans plafond : sert à doser le détail
+    const k = Math.min(3, whole);
     kfit = k; // le zoom où toute la carte tient à l'écran : la référence pour doser le détail
     if (!now && !auto) return;
     const goal = { k, x: -((x0 + x1) / 2) * k, y: -((y0 + y1) / 2) * k };
@@ -324,17 +326,17 @@ export function initGraph({ state, h, openNote, openApp }) {
   // sa bulle seulement quand on est très loin. En zoomant, tout revient niveau par niveau.
   // Seuils en « fois le zoom où toute la carte tient à l'écran », par profondeur (0 = dossier de premier niveau).
   // Les seuils se répartissent entre deux bornes fixes selon la profondeur de la carte : avec trois niveaux
-  // ou avec six, le plus profond a son nom à 1,25 fois le zoom de référence (voir visibility), jamais plus tard.
-  const TEXT_FROM = 0.55; const TEXT_TO = 1.25;
-  const BUBBLE_FROM = 0.3; const BUBBLE_TO = 0.9;
+  // ou avec six, le plus profond a son nom quand la carte occupe les trois quarts de l'écran (voir visibility), jamais plus tard.
+  const TEXT_FROM = 0.3; const TEXT_TO = 0.75;
+  const BUBBLE_FROM = 0.12; const BUBBLE_TO = 0.4;
   const textAt = (d, deep) => (d < 1 ? 0 : deep <= 1 ? TEXT_FROM : TEXT_FROM + (TEXT_TO - TEXT_FROM) * (d - 1) / (deep - 1));
   // Seuls les dossiers de premier niveau restent toujours : de très loin, leurs pages s'effacent aussi, pas seulement les annonces.
   const bubbleAt = (d, deep) => (d < 1 ? 0 : deep <= 1 ? BUBBLE_FROM : BUBBLE_FROM + (BUBBLE_TO - BUBBLE_FROM) * (d - 1) / (deep - 1));
-  const ramp = (z, at) => (at ? Math.max(0, Math.min(1, (z - at) / 0.2)) : 1);
+  const ramp = (z, at) => (at ? Math.max(0, Math.min(1, (z - at) / 0.12)) : 1);
   function visibility(focus) {
-    // La référence est le zoom où toute la carte tient à l'écran, sans dépasser 0,8 : une petite carte, qui tient
-    // à l'écran en très gros, n'oblige pas à zoomer encore pour lire ses derniers niveaux.
-    const z = view.k / Math.min(kfit, 0.8);
+    // z : la part de l'écran que la carte occupe (1 = elle le remplit). Une très grande carte, qui ne tient
+    // à l'écran qu'en minuscule, se dose plutôt sur un zoom fixe : ses noms seraient illisibles avant.
+    const z = view.k / Math.max(kfull, 0.8);
     const all = nodes.length <= 25;
     let deep = 0;
     for (const n of nodes) deep = Math.max(deep, n.depth ?? 0);
