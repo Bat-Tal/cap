@@ -1027,3 +1027,12 @@ body.ios .kbd-bar .kbd-done { display: none; }
 .graph-pick span { flex: none; color: var(--muted); font-size: 13px; }
 .graph-pick b { flex: none; color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .graph, .graph-pick { animation: none; } }
+
+.graph-jobs i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: #f0a020; margin-right: 6px; }
+.graph-top .chip:not(.on) { opacity: .55; }
+/* Grand écran : la page ouverte depuis la carte tient à gauche, la carte reste à droite. */
+@media (min-width: 900px) {
+  body.graph-split { right: auto; width: 46vw; }
+  body.graph-split .top, body.graph-split main, body.graph-split .add { padding-left: 28px; padding-right: 28px; }
+  .graph.split { left: 46vw; border-left: 1px solid var(--line); animation: none; }
+}

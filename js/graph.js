@@ -3,20 +3,24 @@
 // On déplace la carte, on zoome, on attrape un point pour le secouer, on touche une page pour l'ouvrir.
 import { linkedTitles } from './render.js';
 
-const PALETTE = ['#4f8cff', '#2fbf8a', '#a877ff', '#ff8a4c', '#ef5da8', '#e0b020', '#22b8cf', '#f0625a'];
+// Les annonces (candidatures) ont leur couleur à elles, et une forme carrée.
+const JOB_COLOR = '#f0a020';
+const PALETTE = ['#4f8cff', '#2fbf8a', '#a877ff', '#ff8a4c', '#ef5da8', '#22b8cf', '#f0625a'];
 
-export function initGraph({ state, h, openNote }) {
+export function initGraph({ state, h, openNote, openApp }) {
   const canvas = h('canvas', { class: 'graph-canvas', 'aria-label': 'Carte des liens entre les notes' });
   const stats = h('span', { class: 'sub' });
   const treeToggle = h('button', { type: 'button', class: 'chip on', 'aria-pressed': 'true' }, 'Rangement');
+  const jobsToggle = h('button', { type: 'button', class: 'chip on graph-jobs', 'aria-pressed': 'true' }, h('i'), 'Annonces');
   const pick = h('button', { type: 'button', class: 'graph-pick', hidden: '' });
   const empty = h('div', { class: 'empty graph-empty', hidden: '' }, h('strong', {}, 'Pas encore de carte'), 'Écris [[ dans une note pour la relier à une autre page.');
   const root = h('div', { class: 'graph', id: 'graph', role: 'dialog', 'aria-label': 'Carte des notes', hidden: '' },
     h('header', { class: 'graph-top' },
-      h('button', { type: 'button', class: 'ghost graph-close', onclick: () => close() }, '‹ Notes'),
+      h('button', { type: 'button', class: 'ghost graph-close', onclick: () => close() }, '‹ Fermer'),
       h('h1', {}, 'Carte'),
       stats,
       h('span', { class: 'spacer' }),
+      jobsToggle,
       treeToggle),
     h('div', { class: 'graph-stage' }, canvas, empty, pick));
   root.hidden = true;
@@ -28,6 +32,9 @@ export function initGraph({ state, h, openNote }) {
   let nodes = [];
   let edges = [];
   let showTree = true;
+  let showJobs = true;
+  let split = false; // une note est ouverte à gauche, la carte reste à droite
+  let sig = '';
   let alpha = 0; // chaleur de la simulation : elle se calme toute seule
   let view = { k: 1, x: 0, y: 0 }; // zoom et décalage ; l'origine du monde est au centre de l'écran
   let auto = true; // tant qu'on n'a pas bougé la carte, elle se cadre toute seule
@@ -90,12 +97,38 @@ export function initGraph({ state, h, openNote }) {
       }
     }
     for (const n of notes) if (parent(n)) add(byId.get(n.id), byId.get(parent(n)), 'tree');
+    // Les annonces : rattachées à leur page de veille, et à ce que leur propre page cite.
+    let jobs = 0;
+    if (showJobs) {
+      for (const app of state.apps ?? []) {
+        if (app.closed) continue;
+        const was = old.get('app:' + app.id);
+        const home = byId.get(app.note_id);
+        const a = jobs * 2.39996;
+        const node = { id: 'app:' + app.id, app: app.id, job: true, title: [app.company, app.title].filter(Boolean).join(' · ') || 'Annonce',
+          x: was?.x ?? (home?.x ?? 0) + Math.cos(a) * 30, y: was?.y ?? (home?.y ?? 0) + Math.sin(a) * 30, vx: 0, vy: 0, deg: 0, links: 0, near: new Set(), color: JOB_COLOR };
+        nodes.push(node);
+        jobs++;
+        if (home) add(node, home, 'tree');
+        const page = state.appNotes.find((n) => n.app_id === app.id);
+        for (const t of new Set(linkedTitles(page?.body))) {
+          const to = titles.get(t);
+          if (to) add(node, to, 'link');
+        }
+      }
+    }
     edges = [...made.values()];
     measure();
+    sig = signature();
     const links = edges.filter((e) => e.kind === 'link').length;
-    stats.textContent = `${nodes.length} page${nodes.length > 1 ? 's' : ''} · ${links} lien${links > 1 ? 's' : ''}`;
+    const pages = nodes.length - jobs;
+    stats.textContent = `${pages} page${pages > 1 ? 's' : ''} · ${links} lien${links > 1 ? 's' : ''}` + (jobs ? ` · ${jobs} annonce${jobs > 1 ? 's' : ''}` : '');
     empty.hidden = nodes.length > 0;
   }
+
+  // Ce qui change la carte : les pages, leurs titres, leurs liens, leur rangement, les annonces.
+  const signature = () => state.notes.map((n) => n.id + n.title + n.parent_id + linkedTitles(n.body).join()).join('|')
+    + '#' + (state.apps ?? []).map((a) => a.id + a.title + a.note_id + a.closed).join('|');
 
   // Voisins et taille de chaque point, selon les traits affichés.
   function measure() {
@@ -161,7 +194,8 @@ export function initGraph({ state, h, openNote }) {
   const sy = (y) => H / 2 + view.y + y * view.k;
 
   function draw(t) {
-    const focus = hover ?? selected;
+    // À côté d'une page ouverte, celle-ci garde juste son anneau : le reste de la carte reste lisible.
+    const focus = hover ?? (split ? null : selected);
     const grow = Math.max(0.05, Math.min(1, (t - born) / 500)); // les points gonflent à l'ouverture
     ctx.clearRect(0, 0, W, H);
     ctx.lineCap = 'round';
@@ -180,9 +214,12 @@ export function initGraph({ state, h, openNote }) {
       const r = n.r * scale * grow;
       ctx.globalAlpha = lit ? 1 : 0.18;
       ctx.fillStyle = n.color ?? colors.muted;
-      ctx.beginPath(); ctx.arc(sx(n.x), sy(n.y), r, 0, 7); ctx.fill();
-      if (n === focus) { ctx.lineWidth = 3; ctx.strokeStyle = colors.text; ctx.stroke(); }
-      const strong = focus && lit;
+      ctx.beginPath();
+      if (n.job) ctx.roundRect(sx(n.x) - r * 0.85, sy(n.y) - r * 0.85, r * 1.7, r * 1.7, r * 0.35);
+      else ctx.arc(sx(n.x), sy(n.y), r, 0, 7);
+      ctx.fill();
+      if (n === focus || n === selected) { ctx.lineWidth = 3; ctx.strokeStyle = colors.text; ctx.stroke(); }
+      const strong = (focus && lit) || n === selected;
       if (strong || (!focus && (nodes.length <= 30 || view.k > 0.95 || n.deg >= 3))) labels.push([n, r, strong]);
     }
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
@@ -208,14 +245,17 @@ export function initGraph({ state, h, openNote }) {
   }
 
   function resize() {
-    const box = canvas.parentElement.getBoundingClientRect();
+    // Taille réelle de la zone, sans l'effet de zoom de l'ouverture (sinon le survol tombe à côté des points).
     const dpr = window.devicePixelRatio || 1;
-    W = box.width; H = box.height;
+    W = canvas.parentElement.clientWidth; H = canvas.parentElement.clientHeight;
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
-  const at = (e) => { const b = canvas.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
+  const at = (e) => {
+    const b = canvas.getBoundingClientRect();
+    return { x: (e.clientX - b.left) * (W / b.width || 1), y: (e.clientY - b.top) * (H / b.height || 1) };
+  };
   const world = (p) => ({ x: (p.x - W / 2 - view.x) / view.k, y: (p.y - H / 2 - view.y) / view.k });
   function hit(p) {
     let best = null; let bd = Infinity;
@@ -235,14 +275,23 @@ export function initGraph({ state, h, openNote }) {
 
   function select(n) {
     selected = n;
-    pick.hidden = !n;
+    pick.hidden = !n || split;
     if (!n) return;
     const what = n.links ? `${n.links} lien${n.links > 1 ? 's' : ''}` : 'aucun lien';
     pick.replaceChildren(h('strong', {}, n.title), h('span', {}, what), h('b', {}, 'Ouvrir ›'));
   }
-  function go(n) {
-    close();
-    openNote(n.id);
+  const wide = () => innerWidth >= 900;
+  // Sur grand écran, la page s'ouvre à gauche et la carte reste à droite ; sur téléphone, la page prend la place.
+  async function go(n) {
+    if (!wide()) close();
+    else if (!split) {
+      split = true;
+      root.classList.add('split');
+      document.body.classList.add('graph-split');
+      auto = true;
+    }
+    select(n);
+    await (n.job ? openApp(n.app) : openNote(n.id));
   }
   pick.addEventListener('click', () => selected && go(selected));
 
@@ -310,6 +359,24 @@ export function initGraph({ state, h, openNote }) {
   canvas.addEventListener('pointerleave', () => { if (!grab) hover = null; });
   canvas.addEventListener('wheel', (e) => { e.preventDefault(); zoom(at(e), Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
 
+  jobsToggle.addEventListener('click', () => {
+    showJobs = !showJobs;
+    jobsToggle.classList.toggle('on', showJobs);
+    jobsToggle.setAttribute('aria-pressed', String(showJobs));
+    if (selected?.job) select(null);
+    build();
+    alpha = 1;
+    auto = true;
+  });
+  // La note ouverte à côté a pu gagner un lien ou un titre : la carte se remet à jour quand on y revient.
+  canvas.addEventListener('pointerenter', () => {
+    if (root.hidden || sig === signature()) return;
+    const keep = selected?.id;
+    build();
+    selected = nodes.find((n) => n.id === keep) ?? null;
+    alpha = Math.max(alpha, 0.5);
+  });
+
   treeToggle.addEventListener('click', () => {
     showTree = !showTree;
     treeToggle.classList.toggle('on', showTree);
@@ -325,6 +392,7 @@ export function initGraph({ state, h, openNote }) {
   function open() {
     colors = { bg: css('--bg'), text: css('--text'), muted: css('--muted'), line: css('--muted'), accent: css('--accent') };
     root.hidden = false;
+    split = false;
     select(null);
     hover = null;
     build();
@@ -342,11 +410,15 @@ export function initGraph({ state, h, openNote }) {
   }
 
   function close() {
+    if (root.hidden) return;
     root.hidden = true;
+    split = false;
+    root.classList.remove('split');
+    document.body.classList.remove('graph-split');
     cancelAnimationFrame(frame);
     sizes.disconnect();
     document.removeEventListener('keydown', onKey);
   }
 
-  return { open, close };
+  return { open, close, isSplit: () => split };
 }

@@ -609,8 +609,11 @@ window.addEventListener('popstate', async (e) => {
   }
 });
 
+// La carte des notes ; une note ouverte depuis la carte s'affiche à côté d'elle, tout autre écran la referme.
+let graph = null;
 function show(screen) {
   state.screen = screen;
+  if (screen !== 'note') graph?.close();
   for (const s of ['login', 'home', 'tasks', 'agenda', 'jobs', 'time', 'notes', 'note', 'settings']) $('screen-' + s).hidden = s !== screen;
   $('tabbar').hidden = screen === 'login';
   if (screen === 'login') return;
@@ -1234,7 +1237,14 @@ setupSearch();
 
 const notes = initNotes({ state, store, taskRow, openTask: openSheet, toggleTask: toggle, refresh, show, toast, appHead: (note) => jobs.pageHead(note) });
 initKbd(h);
-const graph = initGraph({ state, h, openNote: (id) => notes.open(id) });
+graph = initGraph({
+  state, h,
+  openNote: (id) => notes.open(id),
+  openApp: async (id) => {
+    const app = state.apps.find((a) => a.id === id);
+    if (app) await jobs.openPage(app);
+  },
+});
 $('note-graph').addEventListener('click', () => graph.open());
 const settings = initSettings({ push, isLocal, toast });
 const jobs = initJobs({ state, store, refresh, toast, show, openNote: (id) => notes.open(id), currentNote: () => notes.current(), forgetNote: () => notes.forget() });

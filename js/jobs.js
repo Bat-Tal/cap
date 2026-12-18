@@ -470,5 +470,5 @@ export function initJobs({ state, store, refresh, toast, show, openNote, current
   }
 
   setup();
-  return { render, homeWidget, pageHead, ensurePage };
+  return { render, homeWidget, pageHead, ensurePage, openPage };
 }
