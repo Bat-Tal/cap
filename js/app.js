@@ -30,6 +30,13 @@ const state = {
 };
 
 const noteOf = (task) => (task.note_id ? [...state.notes, ...state.appNotes].find((n) => n.id === task.note_id) : null);
+// Tâche liée à la page d'une candidature : la société de l'offre, lue sur la candidature (donc toujours à jour).
+const companyOf = (task) => {
+  const page = noteOf(task);
+  return (page?.app_id && state.apps.find((a) => a.id === page.app_id)?.company?.trim()) || '';
+};
+// La société se glisse dans les métadonnées, juste après le domaine.
+const companyMeta = (firm) => (firm ? [h('span', { class: 'sep' }), h('span', { class: 'firm', title: firm }, firm)] : []);
 
 // ---------- Une ligne de tâche (utilisée dans la to-do et dans les notes) ----------
 
@@ -256,9 +263,8 @@ function editDetail(task, text, el, fromEnd = 0, fresh = false) {
 function taskRow(task, { showDate = true, showNote = true, stay = false, inline = false } = {}) {
   const late = !task.done && task.due && task.due < today();
   const note = showNote ? noteOf(task) : null;
-  // Page d'une candidature : le lien dit aussi chez qui.
-  const job = note?.app_id ? state.apps.find((a) => a.id === note.app_id) : null;
-  const noteLabel = job ? [job.title, job.company].filter(Boolean).join(' · ') : note?.title || 'Sans titre';
+  // Tâche d'une candidature : la société s'affiche avec le domaine (sauf dans la page de l'offre, qui la donne déjà en en-tête).
+  const firm = showNote ? companyOf(task) : '';
   // Dans le détail d'une tâche, une ligne « [ ] … » est une sous-tâche à cocher ; le reste est du texte.
   const lines = (task.notes ?? '').split('\n');
   const subs = lines.map((l, i) => {
@@ -270,6 +276,7 @@ function taskRow(task, { showDate = true, showNote = true, stay = false, inline 
   const meta = [
     h('span', { class: 'dot ' + task.domain }),
     domainLabel(task.domain),
+    ...companyMeta(firm),
     (task.done ? doneDay(task) : showDate && task.due) && h('span', { class: 'sep' }),
     // Tâche cochée : on montre le jour où elle a été faite, plus son échéance.
     task.done
@@ -343,7 +350,7 @@ function taskRow(task, { showDate = true, showNote = true, stay = false, inline 
       note && h('button', {
         class: 'note-link', type: 'button',
         onclick: (e) => { e.stopPropagation(); notes.open(note.id); },
-      }, h('span', { html: NOTE_SVG }), noteLabel),
+      }, h('span', { html: NOTE_SVG }), note.title || 'Sans titre'),
     ),
   );
 }
@@ -377,13 +384,15 @@ function dateBadge(iso) {
 // compact : version courte pour le widget de l'accueil.
 function eventRow(ev, { compact = false } = {}) {
   const note = noteOf(ev);
+  const firm = companyOf(ev);
   const n = ev.due ? diffDays(ev.due, today()) : null;
   const soon = ev.done || n == null || n < 0 ? '' : n === 0 ? "Aujourd'hui" : n === 1 ? 'Demain' : `J-${n}`;
   const text = (ev.notes ?? '').replace(/^\s*\[[ xX]?\]\s+/gm, '• ').trim();
   const meta = [
     ev.start_time && h('strong', { class: 'event-time' }, hourLabel(ev.start_time)),
     h('span', { class: 'dot ' + ev.domain }),
-    domainLabel(ev.domain),
+    // Sur l'accueil la place manque : la pastille de couleur dit le domaine, la société prend sa place.
+    ...(compact && firm ? [h('span', { class: 'firm', title: firm }, firm)] : [domainLabel(ev.domain), ...companyMeta(firm)]),
     !ev.done && ev.remind_at && h('span', { class: 'bell' }, '🔔 ' + timeOf(ev.remind_at)),
   ].filter(Boolean);
   return h('div', {

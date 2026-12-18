@@ -117,6 +117,8 @@ main { flex: 1; overflow-y: auto; padding: 4px 16px 24px; -webkit-overflow-scrol
 .meta { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
 .meta .late { color: var(--late); font-weight: 600; }
 .meta .sep::before { content: "·"; }
+/* La société d'une candidature : son nom se coupe plutôt que de pousser la date hors de la ligne. */
+.meta .firm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 
 .empty { text-align: center; color: var(--muted); padding: 56px 24px; }
 .empty strong { display: block; color: var(--text); font-size: 18px; margin-bottom: 4px; }
