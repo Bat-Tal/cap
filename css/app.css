@@ -563,7 +563,11 @@ button:disabled { opacity: .5; }
 .e-sub.done input { color: var(--muted); text-decoration: line-through; }
 .e-sub-grip { flex: none; width: 26px; height: 34px; border: 0; background: none; color: var(--muted); font-size: 16px; line-height: 1; cursor: grab; touch-action: none; opacity: .6; }
 .e-sub-grip:hover { opacity: 1; }
-.e-sub.dragging { background: color-mix(in srgb, var(--accent) 10%, transparent); border-radius: 10px; }
+.e-subs { position: relative; }
+.e-sub { transition: transform .16s ease; }
+.e-sub.dragging { position: relative; z-index: 2; opacity: .6; transition: none; background: var(--card); border-radius: 10px; box-shadow: 0 6px 18px rgba(0, 0, 0, .18); }
+.e-sub.dragging.dropping { transition: transform .16s ease, opacity .16s; opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .e-sub { transition: none; } }
 .e-sub.dragging .e-sub-grip { cursor: grabbing; opacity: 1; }
 .e-sub-del { flex: none; width: 34px; height: 34px; border: 0; background: none; color: var(--muted); font-size: 20px; line-height: 1; border-radius: 8px; cursor: pointer; }
 .e-sub-del:hover { color: var(--danger); }

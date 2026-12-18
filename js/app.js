@@ -867,27 +867,54 @@ function renderSheetSubs(focus = null) {
   if (focus != null) $('e-subs').querySelectorAll('input')[focus]?.focus();
 }
 
-// Glisser une sous-tâche par sa poignée : la ligne suit le doigt (ou la souris) entre les autres,
-// et l'ordre est retenu au lâcher.
+// Glisser une sous-tâche par sa poignée : la ligne, à demi transparente, suit le doigt (ou la souris)
+// en continu. Dès que son milieu passe celui d'une voisine, celle-ci glisse à sa nouvelle place.
 function dragSub(e) {
   e.preventDefault();
   const box = $('e-subs');
   const row = e.currentTarget.closest('.e-sub');
+  const top = (r) => box.getBoundingClientRect().top + r.offsetTop; // place dans la liste, sans le décalage en cours
+  const grab = e.clientY - top(row);
   row.classList.add('dragging');
+  const follow = (y) => { row.style.transform = `translateY(${y - grab - top(row)}px)`; };
   const move = (ev) => {
-    const next = [...box.children].find((r) => {
-      if (r === row) return false;
-      const b = r.getBoundingClientRect();
-      return ev.clientY < b.top + b.height / 2;
-    }) ?? null;
-    if (next !== row.nextElementSibling) box.insertBefore(row, next);
+    // La ligne prend la place d'une voisine dès qu'elle la recouvre à moitié : son bord haut passe
+    // le milieu de celle du dessus, ou son bord bas le milieu de celle du dessous.
+    const edge = ev.clientY - grab;
+    const kids = [...box.children];
+    const at = kids.indexOf(row);
+    const half = (r) => top(r) + r.offsetHeight / 2;
+    const above = kids.slice(0, at).find((r) => edge < half(r));
+    const below = kids.slice(at + 1).filter((r) => edge + row.offsetHeight > half(r)).pop();
+    const next = above ?? (below ? below.nextElementSibling : row.nextElementSibling);
+    if (next !== row.nextElementSibling) {
+      // Les voisines partent de leur ancienne place et glissent jusqu'à la nouvelle.
+      const others = [...box.children].filter((r) => r !== row);
+      const before = others.map((r) => r.offsetTop);
+      box.insertBefore(row, next);
+      others.forEach((r, n) => {
+        const delta = before[n] - r.offsetTop;
+        if (!delta) return;
+        r.style.transition = 'none';
+        r.style.transform = `translateY(${delta}px)`;
+        r.getBoundingClientRect(); // prend en compte le point de départ avant d'animer
+        r.style.transition = '';
+        r.style.transform = '';
+      });
+    }
+    follow(ev.clientY);
   };
   const end = () => {
     document.removeEventListener('pointermove', move);
     document.removeEventListener('pointerup', end);
     document.removeEventListener('pointercancel', end);
-    state.editSubs = [...box.children].map((r) => r.sub);
-    renderSheetSubs();
+    // La ligne se pose à sa place, puis l'ordre est retenu.
+    row.classList.add('dropping');
+    row.style.transform = '';
+    setTimeout(() => {
+      state.editSubs = [...box.children].map((r) => r.sub);
+      renderSheetSubs();
+    }, 160);
   };
   document.addEventListener('pointermove', move);
   document.addEventListener('pointerup', end);
