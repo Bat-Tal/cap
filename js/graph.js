@@ -291,7 +291,8 @@ export function initGraph({ state, h, openNote, openApp }) {
     for (const n of nodes) {
       const d = Math.min(n.depth ?? 0, TEXT_AT.length - 1);
       // La page survolée ou ouverte, et ses voisines, reviennent d'un coup, nom compris.
-      if (n === focus || n === selected || n === track || n.held || focus?.near.has(n)) { n.v = 1; n.tv = 1; continue; }
+      // Le réseau de la page ouverte reste entier, même de loin : elle, et tout ce qui lui est relié.
+      if (n === focus || n === selected || n === track || n.held || focus?.near.has(n) || selected?.near.has(n)) { n.v = 1; n.tv = 1; continue; }
       const bubble = all ? 1 : ramp(z, BUBBLE_AT[d]);
       const text = all ? 1 : ramp(z, TEXT_AT[d]);
       n.v = n.v === undefined ? bubble : n.v + (bubble - n.v) * 0.25;
