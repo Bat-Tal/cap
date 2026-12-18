@@ -303,19 +303,25 @@ export function initGraph({ state, h, openNote, openApp }) {
   // Plus on recule, moins on montre de profondeur, en deux temps : le nom d'une page s'efface d'abord,
   // sa bulle seulement quand on est très loin. En zoomant, tout revient niveau par niveau.
   // Seuils en « fois le zoom où toute la carte tient à l'écran », par profondeur (0 = dossier de premier niveau).
-  const TEXT_AT = [0, 0.55, 1.15, 1.6, 2.05];
-  const BUBBLE_AT = [0, 0, 0.45, 0.8, 1.15];
+  // Les seuils se répartissent entre deux bornes fixes selon la profondeur de la carte : avec trois niveaux
+  // ou avec six, le plus profond a son nom à 1,5 fois le zoom où tout tient à l'écran, jamais plus tard.
+  const TEXT_FROM = 0.55; const TEXT_TO = 1.5;
+  const BUBBLE_FROM = 0.4; const BUBBLE_TO = 0.9;
+  const textAt = (d, deep) => (d < 1 ? 0 : deep <= 1 ? TEXT_FROM : TEXT_FROM + (TEXT_TO - TEXT_FROM) * (d - 1) / (deep - 1));
+  const bubbleAt = (d, deep) => (d < 2 ? 0 : deep <= 2 ? BUBBLE_FROM : BUBBLE_FROM + (BUBBLE_TO - BUBBLE_FROM) * (d - 2) / (deep - 2));
   const ramp = (z, at) => (at ? Math.max(0, Math.min(1, (z - at) / 0.2)) : 1);
   function visibility(focus) {
     const z = view.k / kfit;
     const all = nodes.length <= 25;
+    let deep = 0;
+    for (const n of nodes) deep = Math.max(deep, n.depth ?? 0);
     for (const n of nodes) {
-      const d = Math.min(n.depth ?? 0, TEXT_AT.length - 1);
+      const d = n.depth ?? 0;
       // La page survolée ou ouverte, et ses voisines, reviennent d'un coup, nom compris.
       // Le réseau de la page ouverte reste entier, même de loin : elle, et tout ce qui lui est relié.
       if (n === focus || n === selected || n === track || n.held || focus?.near.has(n) || selected?.near.has(n)) { n.v = 1; n.tv = 1; continue; }
-      const bubble = all ? 1 : ramp(z, BUBBLE_AT[d]);
-      const text = all ? 1 : ramp(z, TEXT_AT[d]);
+      const bubble = all ? 1 : ramp(z, bubbleAt(d, deep));
+      const text = all ? 1 : ramp(z, textAt(d, deep));
       n.v = n.v === undefined ? bubble : n.v + (bubble - n.v) * 0.25;
       n.tv = n.tv === undefined ? text : n.tv + (text - n.tv) * 0.25;
     }
