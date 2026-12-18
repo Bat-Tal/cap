@@ -428,8 +428,25 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
 
   const paint = () => {
     const note = get(current);
-    if (ta && note) hl.replaceChildren(...[...highlight(ta.value, ctxOf(note)), '\u200b', attrsOf(ta)].filter(Boolean));
+    if (!ta || !note) return;
+    hl.replaceChildren(...[...highlight(ta.value, ctxOf(note)), '\u200b', attrsOf(ta)].filter(Boolean));
+    // Une ligne de tâche garde en écriture la mise en page de la lecture : son « [ ] » laisse la place
+    // à un rond, et le titre commence au même endroit. Rien ne bouge en ouvrant ou refermant la ligne.
+    const box = hl.parentNode;
+    const mark = taskPre(ta.value) ? hl.querySelector('.hl-mark') : null;
+    const nested = !!mark && /^\s/.test(ta.value) && isNested(lines(), lineIdx);
+    box.classList.toggle('is-task', !!mark);
+    box.classList.toggle('is-sub', nested);
+    box.classList.toggle('done', !!mark && !!ta.task?.done);
+    box.style.setProperty('--shift', mark ? `${Math.max(0, (nested ? 28 : 40) - mark.getBoundingClientRect().width)}px` : '0px');
   };
+
+  // Longueur du « [ ] » qui ouvre une ligne de tâche (0 sinon). Le curseur n'y entre pas.
+  const taskPre = (v) => v.match(/^\s*(?:[-*•]\s+)?\[[ xX]?\]\s/)?.[0].length ?? 0;
+  function clampCaret() {
+    const p = ta ? taskPre(ta.value) : 0;
+    if (p && ta.selectionStart < p) ta.setSelectionRange(p, Math.max(p, ta.selectionEnd));
+  }
 
   // Redessine tout le texte puis rouvre la ligne i (après une coupure ou une fusion de lignes).
   function rebuild(i, caret) {
@@ -488,14 +505,14 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     me.task = (was && tasksOf(note.id).find((x) => x.title.trim().toLowerCase() === was)) || null;
     ta = me;
     hl = h('div', { class: 'ln-hl', 'aria-hidden': 'true' });
-    wrap = h('div', { class: 'ln ln-edit' }, h('div', { class: 'ln-box' }, hl, me), sug);
+    wrap = h('div', { class: 'ln ln-edit' + (isNested(arr, i) ? ' ln-nested' : '') }, h('div', { class: 'ln-box' }, hl, me), sug);
     wrap.dataset.i = i;
     // Le détail et les sous-tâches de la tâche restent sous son titre pendant qu'on l'écrit.
     // Les toucher referme le titre et agit sur eux comme en lecture (cocher, réécrire sur place).
     if (me.task?.notes?.trim()) {
       const extras = h('div', { class: 'ln-extras' });
       extras.append(...taskRow(me.task, { showNote: false, stay: true, inline: true }).querySelectorAll('.inline-detail, .subs'));
-      const KINDS = ['sub-check', 'sub-title', 'inline-detail'];
+      const KINDS = ['sub-check', 'inline-detail', 'sub'];
       extras.addEventListener('pointerdown', (e) => e.preventDefault());
       extras.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -518,6 +535,7 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     me.focus();
     const c = caret ?? me.value.length;
     me.setSelectionRange(c, c);
+    clampCaret();
 
     me.addEventListener('input', typed);
     me.addEventListener('blur', (e) => {
@@ -537,6 +555,12 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
         typed();
       } else if (e.data === ']' && s === t && v[s] === ']') {
         e.preventDefault();
+        // « [] » en début de ligne : l'espace vient tout seul, et le rond de la tâche apparaît aussitôt.
+        if (/^\s*(?:[-*•]\s+)?\[[ xX]?$/.test(v.slice(0, s)) && !/^\s/.test(v.slice(s + 1))) {
+          me.value = v.slice(0, s + 1) + ' ' + v.slice(s + 1);
+          me.setSelectionRange(s + 2, s + 2);
+          return typed();
+        }
         me.setSelectionRange(s + 1, s + 1);
         suggest();
       }
@@ -569,6 +593,13 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
         e.preventDefault();
         me.value = v.match(/^\s+/)[0];
         typed();
+      } else if (e.key === 'Backspace' && s === t && taskPre(v) && s <= taskPre(v)) {
+        // Retour arrière au début du titre : le rond s'en va, la tâche redevient une ligne ordinaire.
+        e.preventDefault();
+        const indent = /^\s+/.exec(isNested(all, lineIdx) ? v : '')?.[0] ?? '';
+        me.value = indent + v.slice(taskPre(v));
+        me.setSelectionRange(indent.length, indent.length);
+        typed();
       } else if (e.key === 'Backspace' && s === 0 && t === 0 && lineIdx > 0) {
         e.preventDefault();
         const at = all[lineIdx - 1].length;
@@ -581,7 +612,7 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
         me.value = v.slice(0, s - 1) + v.slice(s + 1);
         me.setSelectionRange(s - 1, s - 1);
         typed();
-      } else if (e.key === 'ArrowUp' && s === 0 && t === 0 && lineIdx > 0) {
+      } else if (e.key === 'ArrowUp' && s === t && s <= taskPre(v) && lineIdx > 0) {
         e.preventDefault();
         edit(lineIdx - 1);
       } else if (e.key === 'ArrowDown' && s === v.length && t === v.length && lineIdx < all.length - 1) {
@@ -603,8 +634,8 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
         me.blur();
       }
     });
-    me.addEventListener('keyup', suggest);
-    me.addEventListener('click', suggest);
+    me.addEventListener('keyup', () => { clampCaret(); suggest(); });
+    me.addEventListener('click', () => { clampCaret(); suggest(); });
   }
 
   const startEditing = () => edit(0);

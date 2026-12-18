@@ -539,6 +539,20 @@ button:disabled { opacity: .5; }
 .ln-extras, .note-view .ln-nested { padding-left: 40px; min-height: 0; }
 .ln-extras { display: flex; flex-direction: column; gap: 3px; padding-top: 3px; }
 .ln-nested .sub { display: inline-flex; }
+/* Ligne de tâche en écriture : même mise en page qu'en lecture, le rond à la place du « [ ] ». */
+.ln-box { --shift: 0px; padding-left: calc(6px + var(--shift)); }
+.ln-input { left: calc(6px + var(--shift)); width: calc(100% - 12px - var(--shift)); }
+.ln-box.is-task { padding-top: 6px; padding-bottom: 6px; }
+.ln-box.is-task .ln-input { top: 6px; height: calc(100% - 12px); }
+.ln-box.is-task .hl-mark { visibility: hidden; }
+.ln-box.is-task::before {
+  content: ""; position: absolute; left: 6px; top: calc(6px + (1lh - 24px) / 2); width: 24px; height: 24px;
+  box-sizing: border-box; border: 2px solid var(--muted); border-radius: 50%;
+}
+.ln-box.is-task.done::before { background: var(--accent); border-color: var(--accent); }
+.ln-box.is-sub::before { top: calc(6px + (1lh - 19px) / 2); width: 19px; height: 19px; }
+.sub-title { flex: 1; }
+.task.inline .sub { cursor: text; }
 /* Sous-tâches dans la fiche */
 .e-subs { display: flex; flex-direction: column; }
 .e-subs:empty { display: none; }

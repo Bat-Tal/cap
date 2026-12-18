@@ -93,7 +93,7 @@ function editSub(task, sub, span) {
   input.addEventListener('blur', () => finish(true));
   span.replaceWith(input);
   input.focus();
-  input.select();
+  input.setSelectionRange(input.value.length, input.value.length);
 }
 
 // Une sous-tâche vide à remplir, glissée dans la tâche à la ligne « at » de son détail.
@@ -225,12 +225,20 @@ function taskRow(task, { showDate = true, showNote = true, stay = false, inline 
       inline && text && h('div', { class: 'detail inline-detail', title: 'Cliquer pour modifier', onclick: (e) => { e.stopPropagation(); editDetail(task, text, e.currentTarget); } }, text),
       subs.length > 0 && h('div', { class: 'subs' }, subs.map((s) => (inline
         // Dans une page : le rond coche, le titre se réécrit sur place, comme pour la tâche.
-        ? h('div', { class: 'sub' + (s.done ? ' done' : ''), onclick: (e) => e.stopPropagation() },
+        ? h('div', {
+          class: 'sub' + (s.done ? ' done' : ''),
+          // Toute la ligne ouvre l'écriture, pas seulement les lettres du titre.
+          onclick: (e) => {
+            e.stopPropagation();
+            const span = e.currentTarget.querySelector('.sub-title');
+            if (span && !e.target.closest('.sub-check')) editSub(task, s, span);
+          },
+        },
           h('button', {
             type: 'button', class: 'sub-check', 'aria-label': (s.done ? 'Décocher : ' : 'Cocher : ') + s.title,
             onclick: (e) => toggleSub(task, s.i, e.currentTarget.parentNode),
           }, h('i', { html: CHECK_SVG })),
-          h('span', { class: 'sub-title', title: 'Cliquer pour modifier', onclick: (e) => editSub(task, s, e.currentTarget) }, s.title))
+          h('span', { class: 'sub-title', title: 'Cliquer pour modifier' }, s.title))
         : h('button', {
           type: 'button', class: 'sub' + (s.done ? ' done' : ''),
           'aria-label': (s.done ? 'Décocher : ' : 'Cocher : ') + s.title,
