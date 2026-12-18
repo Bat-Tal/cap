@@ -843,7 +843,11 @@ function renderSheetStatus() {
 // Sous-tâches de la fiche : une case à cocher, un titre qu'on peut réécrire, une croix pour l'enlever.
 function renderSheetSubs(focus = null) {
   const subs = state.editSubs;
-  $('e-subs').replaceChildren(...subs.map((s, i) => h('div', { class: 'e-sub' + (s.done ? ' done' : '') },
+  $('e-subs').replaceChildren(...subs.map((s, i) => Object.assign(h('div', { class: 'e-sub' + (s.done ? ' done' : '') },
+    h('button', {
+      type: 'button', class: 'e-sub-grip', 'aria-label': 'Déplacer : ' + s.title, title: 'Glisser pour réordonner',
+      onpointerdown: dragSub,
+    }, '⠿'),
     h('button', {
       type: 'button', class: 'sub' + (s.done ? ' done' : ''), 'aria-label': (s.done ? 'Décocher : ' : 'Cocher : ') + s.title,
       onclick: () => { s.done = !s.done; renderSheetSubs(); },
@@ -859,8 +863,35 @@ function renderSheetSubs(focus = null) {
       },
     }),
     h('button', { type: 'button', class: 'e-sub-del', 'aria-label': 'Retirer : ' + s.title, onclick: () => { subs.splice(i, 1); renderSheetSubs(); } }, '×'),
-  )));
+  ), { sub: s })));
   if (focus != null) $('e-subs').querySelectorAll('input')[focus]?.focus();
+}
+
+// Glisser une sous-tâche par sa poignée : la ligne suit le doigt (ou la souris) entre les autres,
+// et l'ordre est retenu au lâcher.
+function dragSub(e) {
+  e.preventDefault();
+  const box = $('e-subs');
+  const row = e.currentTarget.closest('.e-sub');
+  row.classList.add('dragging');
+  const move = (ev) => {
+    const next = [...box.children].find((r) => {
+      if (r === row) return false;
+      const b = r.getBoundingClientRect();
+      return ev.clientY < b.top + b.height / 2;
+    }) ?? null;
+    if (next !== row.nextElementSibling) box.insertBefore(row, next);
+  };
+  const end = () => {
+    document.removeEventListener('pointermove', move);
+    document.removeEventListener('pointerup', end);
+    document.removeEventListener('pointercancel', end);
+    state.editSubs = [...box.children].map((r) => r.sub);
+    renderSheetSubs();
+  };
+  document.addEventListener('pointermove', move);
+  document.addEventListener('pointerup', end);
+  document.addEventListener('pointercancel', end);
 }
 
 // Ce qui sera enregistré : les sous-tâches titrées, plus celle encore dans le champ d'ajout.

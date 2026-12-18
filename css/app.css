@@ -561,9 +561,13 @@ button:disabled { opacity: .5; }
 .e-sub input, #e-sub-add { flex: 1; min-width: 0; font: inherit; color: var(--text); background: none; border: 0; border-bottom: 1px solid transparent; padding: 6px 2px; outline: none; }
 .e-sub input:focus, #e-sub-add:focus { border-bottom-color: var(--accent); }
 .e-sub.done input { color: var(--muted); text-decoration: line-through; }
+.e-sub-grip { flex: none; width: 26px; height: 34px; border: 0; background: none; color: var(--muted); font-size: 16px; line-height: 1; cursor: grab; touch-action: none; opacity: .6; }
+.e-sub-grip:hover { opacity: 1; }
+.e-sub.dragging { background: color-mix(in srgb, var(--accent) 10%, transparent); border-radius: 10px; }
+.e-sub.dragging .e-sub-grip { cursor: grabbing; opacity: 1; }
 .e-sub-del { flex: none; width: 34px; height: 34px; border: 0; background: none; color: var(--muted); font-size: 20px; line-height: 1; border-radius: 8px; cursor: pointer; }
 .e-sub-del:hover { color: var(--danger); }
-#e-sub-add { padding-left: 38px; }
+#e-sub-add { padding-left: 64px; }
 #e-sub-add::placeholder { color: var(--muted); }
 #e-subs-field[hidden] { display: none; }
 .sub { display: flex; align-items: center; gap: 9px; min-height: 34px; text-align: left; font-size: 15px; }
