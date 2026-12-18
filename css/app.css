@@ -1032,9 +1032,11 @@ body.ios .kbd-bar .kbd-done { display: none; }
 .graph-top .chip:not(.on) { opacity: .55; }
 /* Grand écran : la page ouverte depuis la carte tient à gauche, la carte reste à droite. */
 @media (min-width: 900px) {
-  body.graph-split { right: auto; width: 46vw; }
+  body.graph-split { right: auto; width: var(--split, 46vw); }
   body.graph-split .top, body.graph-split main, body.graph-split .add { padding-left: 28px; padding-right: 28px; }
-  .graph.split { left: 46vw; border-left: 1px solid var(--line); animation: none; }
+  .graph.split { left: var(--split, 46vw); border-left: 1px solid var(--line); animation: none; }
+  .graph.split .graph-grip { display: block; }
+  body.graph-sizing { user-select: none; cursor: col-resize; }
 }
 
 /* Nom de la page dans la barre du haut : il monte quand le titre sort de l'écran (--p de 0 à 1, au fil du défilement). */
@@ -1046,3 +1048,11 @@ body.ios .kbd-bar .kbd-done { display: none; }
 }
 .note-map { flex: none; min-height: 40px; min-width: 36px; display: flex; align-items: center; justify-content: center; color: var(--muted); }
 .note-map:active { color: var(--accent); transform: scale(.9); }
+
+/* Barre à glisser entre la page et la carte. */
+.graph-grip { display: none; position: absolute; left: -6px; top: 0; bottom: 0; width: 12px; z-index: 2; cursor: col-resize; touch-action: none; }
+.graph-grip::after {
+  content: ""; position: absolute; left: 4px; top: 50%; width: 4px; height: 44px; margin-top: -22px;
+  border-radius: 2px; background: var(--muted); opacity: .35; transition: opacity .15s, height .15s, margin-top .15s, background .15s;
+}
+.graph-grip:hover::after, .graph-grip.on::after { opacity: 1; height: 72px; margin-top: -36px; background: var(--accent); }

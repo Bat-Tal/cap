@@ -14,6 +14,7 @@ export function initGraph({ state, h, openNote, openApp }) {
   const jobsToggle = h('button', { type: 'button', class: 'chip on graph-jobs', 'aria-pressed': 'true' }, h('i'), 'Annonces');
   const pick = h('button', { type: 'button', class: 'graph-pick', hidden: '' });
   const empty = h('div', { class: 'empty graph-empty', hidden: '' }, h('strong', {}, 'Pas encore de carte'), 'Écris [[ dans une note pour la relier à une autre page.');
+  const grip = h('div', { class: 'graph-grip', role: 'separator', 'aria-orientation': 'vertical', 'aria-label': 'Largeur de la page et de la carte', title: 'Glisser pour régler la largeur, double-clic pour revenir au milieu' });
   const root = h('div', { class: 'graph', id: 'graph', role: 'dialog', 'aria-label': 'Carte des notes', hidden: '' },
     h('header', { class: 'graph-top' },
       h('button', { type: 'button', class: 'ghost graph-close', onclick: () => close() }, '‹ Fermer'),
@@ -22,7 +23,8 @@ export function initGraph({ state, h, openNote, openApp }) {
       h('span', { class: 'spacer' }),
       jobsToggle,
       treeToggle),
-    h('div', { class: 'graph-stage' }, canvas, empty, pick));
+    h('div', { class: 'graph-stage' }, canvas, empty, pick),
+    grip);
   root.hidden = true;
   pick.hidden = true;
   empty.hidden = true;
@@ -396,6 +398,39 @@ export function initGraph({ state, h, openNote, openApp }) {
     auto = true;
     track = null;
   });
+
+  // La barre entre la page et la carte se glisse pour régler leur largeur ; le réglage est gardé sur l'appareil.
+  const SPLIT_KEY = 'cap.graph.split';
+  function setSplit(ratio, save = false) {
+    const min = 380 / innerWidth;
+    const max = 1 - 300 / innerWidth;
+    const r = Math.max(Math.min(min, max), Math.min(max, ratio));
+    document.documentElement.style.setProperty('--split', (r * 100).toFixed(2) + 'vw');
+    if (save) localStorage.setItem(SPLIT_KEY, String(r));
+    if (split) resize(); // la carte se recale tout de suite sur sa nouvelle largeur
+  }
+  const saved = Number(localStorage.getItem(SPLIT_KEY));
+  if (saved > 0 && saved < 1) setSplit(saved);
+  grip.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    try { grip.setPointerCapture(e.pointerId); } catch { /* pointeur déjà relâché */ }
+    grip.classList.add('on');
+    document.body.classList.add('graph-sizing');
+    const move = (ev) => setSplit(ev.clientX / innerWidth);
+    const end = (ev) => {
+      grip.removeEventListener('pointermove', move);
+      grip.removeEventListener('pointerup', end);
+      grip.removeEventListener('pointercancel', end);
+      grip.classList.remove('on');
+      document.body.classList.remove('graph-sizing');
+      setSplit(ev.clientX / innerWidth, true);
+    };
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', end);
+    grip.addEventListener('pointercancel', end);
+  });
+  grip.addEventListener('dblclick', () => { localStorage.removeItem(SPLIT_KEY); document.documentElement.style.removeProperty('--split'); resize(); });
+  window.addEventListener('resize', () => { const r = Number(localStorage.getItem(SPLIT_KEY)); if (r > 0 && r < 1) setSplit(r); });
 
   const onKey = (e) => { if (e.key === 'Escape') close(); };
   const sizes = new ResizeObserver(() => { resize(); });
