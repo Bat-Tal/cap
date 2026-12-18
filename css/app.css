@@ -1091,3 +1091,8 @@ body.ios .kbd-bar .kbd-done { display: none; }
 .graph-dot { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; }
 .graph-filter-reset { align-self: flex-start; min-height: 34px; font-weight: 600; color: var(--accent); }
 .graph-top .chip.graph-filter-open { opacity: 1; color: var(--text); }
+
+/* Mentions sans lien : la phrase où le titre est écrit, le passage surligné. */
+.page-row.idea .tree-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.page-row.idea small { color: var(--muted); font-size: 13px; font-weight: 400; overflow-wrap: anywhere; }
+.page-row.idea mark { background: color-mix(in srgb, var(--link) 18%, transparent); color: var(--text); border-radius: 4px; padding: 0 2px; }

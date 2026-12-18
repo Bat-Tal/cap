@@ -97,11 +97,31 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
   }
 
   // Position d'un titre écrit en clair dans un texte (hors des liens déjà faits), ou -1.
+  // « Très approchant » compte aussi, comme dans Obsidian : sans tenir compte des majuscules, des accents,
+  // d'un pluriel en s ou x, ni de la ponctuation entre les mots (« product-owner », « Product  Owner »).
+  // Renvoie { at, len } : où le titre est écrit, et sur quelle longueur (elle peut différer du titre).
+  const flat = (s) => Array.from({ length: s.length }, (_, i) => s[i].normalize('NFD')[0]).join(''); // sans accents, même longueur
   function findPlain(body, title) {
-    const safe = title.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    if (safe.length < 4) return -1;
-    const m = new RegExp(`(?<![\\p{L}\\p{N}])${safe}(?![\\p{L}\\p{N}])`, 'iu').exec(maskLinks(body));
-    return m ? m.index : -1;
+    const words = flat(title.trim()).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    if (words.join('').length < 4) return null;
+    const safe = words.map((w) => {
+      const stem = w.length >= 4 ? w.replace(/[sx]$/i, '') : w;
+      return stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + (w.length >= 4 ? '[sx]?' : '');
+    }).join('[^\\p{L}\\p{N}\\n]{1,3}');
+    const m = new RegExp(`(?<![\\p{L}\\p{N}])${safe}(?![\\p{L}\\p{N}])`, 'iu').exec(flat(maskLinks(body)));
+    return m ? { at: m.index, len: m[0].length } : null;
+  }
+  // La phrase où le titre est écrit, coupée autour de lui : [avant, le passage, après].
+  function excerpt(body, { at, len }) {
+    const line = body.lastIndexOf('\n', at - 1) + 1;
+    const from = Math.max(line, at - 50);
+    const next = body.indexOf('\n', at + len);
+    const end = next < 0 ? body.length : next;
+    const to = Math.min(end, at + len + 60);
+    const bare = (x) => x.replace(/\[\[|\]\]|\*\*/g, '');
+    let before = bare(body.slice(from, at));
+    before = from === line ? before.replace(/^\s*(?:[-*•]\s+)?(?:\[[ xX]?\]\s+)?(?:#{1,3}\s+)?/, '') : '… ' + before;
+    return [before, body.slice(at, at + len), bare(body.slice(at + len, to)) + (to < end ? ' …' : '')];
   }
 
   // Écrit le lien vers `target` à la place du texte situé en [start, end[.
@@ -115,20 +135,22 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     const out = [];
     const mine = new Set(linkedTitles(note.body));
     const up = new Set(ancestors(note).map((a) => a.id));
+    const down = descendants(note.id); // une sous-page qui cite sa page mère : le rangement le dit déjà
     const title = note.title.trim();
     for (const other of [...state.notes].sort(byTitle)) {
       if (other.id === note.id || !other.title.trim()) continue;
       const t = other.title.trim();
       if (!up.has(other.id) && !mine.has(t.toLowerCase())) {
-        const at = findPlain(note.body, t);
-        if (at >= 0) out.push({ from: note, to: other, at, len: t.length, here: true });
+        const hit = findPlain(note.body, t);
+        if (hit) out.push({ from: note, to: other, ...hit, here: true });
       }
-      if (title && !linkedTitles(other.body).includes(title.toLowerCase())) {
-        const at = findPlain(other.body, title);
-        if (at >= 0) out.push({ from: other, to: note, at, len: title.length, here: false });
+      if (title && !down.has(other.id) && !linkedTitles(other.body).includes(title.toLowerCase())) {
+        const hit = findPlain(other.body, title);
+        if (hit) out.push({ from: other, to: note, ...hit, here: false });
       }
     }
-    return out.slice(0, 6);
+    // D'abord ce qui est écrit ici, puis les pages qui citent celle-ci.
+    return out.sort((a, b) => Number(b.here) - Number(a.here)).slice(0, 8);
   }
 
   // Domaine d'une tâche créée dans une note : celui du dossier de premier niveau.
@@ -760,9 +782,9 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
       h('div', { class: 'card' }, ideas.map((s) =>
         h('div', { class: 'page-row idea' },
           h('span', { class: 'tree-icon link', html: LINK_SVG }),
-          h('span', { class: 'tree-name' }, s.here
-            ? `« ${name(s.to)} » est cité dans cette page`
-            : `« ${name(s.from)} » cite cette page`),
+          h('span', { class: 'tree-name' },
+            s.here ? `Cette page cite « ${name(s.to)} »` : `« ${name(s.from)} » cite cette page`,
+            ((cut) => h('small', {}, cut[0], h('mark', {}, cut[1]), cut[2]))(excerpt(s.from.body, s))),
           h('button', { type: 'button', class: 'chip', onclick: () => applyIdea(s) }, 'Relier'),
         ))),
     );
@@ -800,9 +822,10 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     const from = get(s.from.id);
     const to = get(s.to.id);
     if (!from || !to) return;
-    const at = findPlain(from.body, to.title);
-    if (at < 0) return refresh();
-    const body = linked(from.body, at, at + to.title.trim().length, to.title.trim());
+    const hit = findPlain(from.body, to.title);
+    if (!hit) return refresh();
+    // Le texte reste écrit comme il l'était : s'il diffère du titre, il devient l'alias du lien.
+    const body = linked(from.body, hit.at, hit.at + hit.len, to.title.trim());
     await store.updateNote(from.id, { body });
     if (from.id === current) holder.value = body;
     await refresh();
