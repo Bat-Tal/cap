@@ -55,11 +55,27 @@ function inline(text, ctx) {
 // Une ligne du texte donne un bloc. ctx.resolve(titre) renvoie la note correspondante ou null ;
 // ctx.onLink(titre, note) gère le tap ; ctx.task(titre) dessine une tâche placée dans le texte.
 // Une ligne en retrait sous une tâche lui appartient (sous-tâche avec une case, détail sans).
+// « Lui appartient » = être en retrait PLUS loin que la tâche elle-même. Une tâche peut donc être mise
+// en retrait sous une puce : elle reste une tâche de la page, et la puce voisine au même niveau n'est pas à elle.
+export const indentOf = (line) => (line ?? '').match(/^\s*/)[0].replace(/\t/g, '  ').length;
+
+// Lit les lignes dans l'ordre et dit, pour chacune, si elle appartient à la tâche écrite au-dessus.
+export function ownedLines(lines) {
+  const owned = [];
+  let owner = null; // retrait de la tâche à qui reviennent les lignes suivantes
+  for (const line of lines) {
+    const mine = owner !== null && /^\s+\S/.test(line) && indentOf(line) > owner;
+    owned.push(mine);
+    if (!mine) owner = TASK_RE.test(line) ? indentOf(line) : null;
+  }
+  return owned;
+}
+
 export function isNested(lines, i) {
   if (!/^\s+\S/.test(lines[i] ?? '')) return false;
-  let j = i - 1;
-  while (j >= 0 && /^\s+\S/.test(lines[j])) j--;
-  return j >= 0 && TASK_RE.test(lines[j]);
+  let from = i;
+  while (from > 0 && lines[from - 1].trim()) from--; // une ligne vide coupe toujours l'appartenance
+  return ownedLines(lines.slice(from, i + 1)).pop();
 }
 
 // nested : la ligne attend d'être rangée dans la tâche du dessus ; elle en a déjà l'allure.
@@ -71,7 +87,11 @@ export function renderLine(line, ctx, nested = false) {
       : h('span', { class: 'detail inline-detail' }, line.trim()));
   }
   const todo = ctx.task && line.match(TASK_RE);
-  if (todo) return h('div', { class: 'ln ln-task' }, ctx.task(todo[1]));
+  if (todo) {
+    // Une tâche en retrait sous une puce est décalée comme elle (deux espaces par niveau).
+    const depth = Math.min(6, Math.floor(indentOf(line) / 2));
+    return h('div', { class: 'ln ln-task', style: depth ? `margin-left:${depth * 22}px` : null }, ctx.task(todo[1]));
+  }
   const heading = line.match(/^(#{1,3})\s+(.+)/);
   if (heading) return h('h' + (heading[1].length + 1), { class: 'ln' }, inline(heading[2], ctx));
   // Une puce en retrait (deux espaces par niveau, posés avec Tab) est décalée d'autant.

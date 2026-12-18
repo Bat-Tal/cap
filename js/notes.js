@@ -7,7 +7,7 @@ import { $, h, NOTE_SVG, LINK_SVG } from './ui.js';
 import { today, label, timeOf } from './dates.js';
 import { DOMAINS } from './store.js';
 import { findMarker, stripMarker, domainChoices, dateChoices } from './markers.js';
-import { renderBody, renderLine, isNested, highlight, linkedTitles, LINK_RE, TASK_RE, taskTitles, maskLinks } from './render.js';
+import { renderBody, renderLine, isNested, ownedLines, indentOf, highlight, linkedTitles, LINK_RE, TASK_RE, taskTitles, maskLinks } from './render.js';
 
 const OPEN_KEY = 'cap.notes.open';
 const RECENT_KEY = 'cap.notes.recent';
@@ -150,16 +150,19 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     const keep = [];
     const subs = new Map(); // titre de la tâche -> ce qui est écrit en retrait dessous
     let owner = null;
-    for (const line of note.body.split('\n')) {
+    const all = note.body.split('\n');
+    const owned = ownedLines(all);
+    all.forEach((line, i) => {
       const m = line.match(TASK_RE);
-      // En retrait sous une tâche : avec une case c'est une sous-tâche, sans case c'est son détail.
-      if (owner && /^\s+\S/.test(line)) {
+      // En retrait plus loin que la tâche du dessus : avec une case c'est une sous-tâche, sans case c'est
+      // son détail. Une ligne au même niveau qu'elle (la puce voisine, par exemple) reste dans la page.
+      if (owner && owned[i]) {
         subs.set(owner, [...(subs.get(owner) ?? []), m ? `[ ] ${m[1]}` : line.trim()]);
-        continue;
+        return;
       }
       owner = m ? m[1].toLowerCase() : null;
       keep.push(line);
-    }
+    });
     let made = false;
     const body = keep.join('\n');
     if (body !== note.body) {
@@ -477,6 +480,9 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     const inTask = blank || isNested(all, lineIdx);
     const nested = !!mark && inTask;
     wrap?.classList.toggle('ln-nested', inTask);
+    // Une tâche de la page mise en retrait sous une puce garde son décalage pendant qu'on l'écrit.
+    const depth = mark && !inTask ? Math.min(6, Math.floor(indentOf(ta.value) / 2)) : 0;
+    if (wrap) wrap.style.marginLeft = depth ? `${depth * 22}px` : '';
     box.classList.toggle('is-task', !!mark);
     box.classList.toggle('is-sub', nested);
     box.classList.toggle('is-detail', inTask && !mark);
@@ -1004,7 +1010,7 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     if (!found.length) return hideSuggest();
     sug.replaceChildren(...found.map((x) =>
       h('button', {
-        type: 'button', class: 'chip page' + (x.job ? ' job' : ''),
+        type: 'button', class: 'chip page' + (x.job ? ' is-job' : ''),
         onclick: (e) => {
           e.stopPropagation(); // sinon le tap remonte jusqu'au texte et ouvre une ligne
           // Le lien remplace tout ce qui se trouve entre [[ et ]].

@@ -1060,4 +1060,11 @@ body.ios .kbd-bar .kbd-done { display: none; }
 .graph-grip:hover::after, .graph-grip.on::after { opacity: 1; height: 72px; margin-top: -36px; background: var(--accent); }
 
 /* Suggestion d'une autre candidature, dans la page d'une candidature. */
-.chip.page.job { border-color: #f0a020; }
+.chip.page.is-job { border-color: #f0a020; }
+/* Une suggestion tient toujours sur une ligne, même très longue : la rangée défile de côté. */
+.suggest .chip { white-space: nowrap; max-width: none; }
+.suggest .chip .wl-icon { flex: none; }
+
+/* Candidature dans les résultats de recherche. */
+.found-app-dot { flex: none; width: 12px; height: 12px; border-radius: 4px; background: #f0a020; margin: 4px 4px 0; }
+.found-app.closed { opacity: .6; }

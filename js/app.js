@@ -710,8 +710,8 @@ function setupSearch() {
     const screen = $('screen-' + s);
     const main = screen.querySelector('main');
     const input = h('input', {
-      id: 'search-' + s, type: 'search', placeholder: 'Chercher une note ou une tâche', enterkeyhint: 'search',
-      autocomplete: 'off', 'aria-label': 'Chercher une note ou une tâche',
+      id: 'search-' + s, type: 'search', placeholder: 'Chercher une note, une tâche, une candidature', enterkeyhint: 'search',
+      autocomplete: 'off', 'aria-label': 'Chercher une note, une tâche ou une candidature',
       oninput: (e) => setQuery(e.target.value),
       onkeydown: (e) => { if (e.key === 'Escape') setQuery(''); },
     });
@@ -756,6 +756,18 @@ function renderSearch() {
     .filter((t) => plain(t.title).includes(q) || plain(t.notes).includes(q))
     .sort((a, b) => Number(a.done) - Number(b.done) || byWhen(a, b));
 
+  // Les candidatures : par société, intitulé, lieu, ou par le texte de leur page.
+  const foundApps = state.apps
+    .map((a) => {
+      const page = state.appNotes.find((n) => n.app_id === a.id);
+      const inTitle = plain([a.company, a.title, a.location].filter(Boolean).join(' ')).includes(q);
+      const text = [page?.body ?? a.notes, a.why].filter(Boolean).join('\n');
+      return { a, inTitle, text, inBody: plain(text).includes(q) };
+    })
+    .filter((x) => x.inTitle || x.inBody)
+    .sort((x, y) => Number(!!x.a.closed) - Number(!!y.a.closed) || Number(y.inTitle) - Number(x.inTitle)
+      || (x.a.company || x.a.title || '').localeCompare(y.a.company || y.a.title || '', 'fr', { numeric: true }));
+
   const nodes = [];
   if (foundEvents.length) {
     nodes.push(h('div', { class: 'group-title' }, `Rendez-vous (${foundEvents.length})`));
@@ -774,7 +786,16 @@ function renderSearch() {
           h('strong', {}, n.title || 'Sans titre'),
           !inTitle && h('small', {}, snippet(n.body, q)))))));
   }
-  if (!nodes.length) nodes.push(h('div', { class: 'empty' }, h('strong', {}, 'Rien trouvé'), `Aucune note, tâche ni rendez-vous ne contient « ${state.query.trim()} ».`));
+  if (foundApps.length) {
+    nodes.push(h('div', { class: 'group-title' }, `Candidatures (${foundApps.length})`));
+    nodes.push(h('div', { class: 'card' }, foundApps.map(({ a, inTitle, text }) =>
+      h('button', { type: 'button', class: 'found-note found-app' + (a.closed ? ' closed' : ''), onclick: () => jobs.openPage(a) },
+        h('span', { class: 'found-app-dot' }),
+        h('span', { class: 'found-text' },
+          h('strong', {}, [a.company, a.title].filter(Boolean).join(' · ') || 'Candidature'),
+          h('small', {}, inTitle ? [a.location, a.closed && 'clôturée'].filter(Boolean).join(' · ') : snippet(text, q)))))));
+  }
+  if (!nodes.length) nodes.push(h('div', { class: 'empty' }, h('strong', {}, 'Rien trouvé'), `Aucune note, tâche, candidature ni rendez-vous ne contient « ${state.query.trim()} ».`));
   $('results-' + state.screen).replaceChildren(...nodes);
 }
 
