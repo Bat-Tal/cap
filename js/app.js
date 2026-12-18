@@ -84,9 +84,9 @@ function taskRow(task, { showDate = true, showNote = true, stay = false, inline 
   const text = lines.filter((l) => !SUB_RE.test(l)).join('\n').trim();
   const subsDone = subs.filter((s) => s.done).length;
   const meta = [
-    !inline && h('span', { class: 'dot ' + task.domain }),
-    !inline && domainLabel(task.domain),
-    !inline && (task.done ? doneDay(task) : showDate && task.due) && h('span', { class: 'sep' }),
+    h('span', { class: 'dot ' + task.domain }),
+    domainLabel(task.domain),
+    (task.done ? doneDay(task) : showDate && task.due) && h('span', { class: 'sep' }),
     // Tâche cochée : on montre le jour où elle a été faite, plus son échéance.
     task.done
       ? doneDay(task) && h('span', {}, 'Fait ' + label(doneDay(task)).toLowerCase())

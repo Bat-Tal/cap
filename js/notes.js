@@ -398,19 +398,24 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     pending.set(key, { ...pending.get(key), ...ta.attrs, ...(renamed ? { from: ta.task.id } : {}) });
   }
 
-  // Sous la ligne en cours : les propriétés de la tâche, avec ce qui vient d'être choisi par # ou |.
-  function paintAttrs() {
-    const t = ta?.task;
-    const a = { ...(t ? { domain: t.domain, due: t.due } : {}), ...ta?.attrs };
+  // À la suite du titre de la ligne en cours : les propriétés de la tâche, avec ce qui vient d'être
+  // choisi par # ou |. Même allure qu'en lecture.
+  function attrsOf(el) {
+    const t = el?.task;
+    const a = { ...(t ? { domain: t.domain, due: t.due } : {}), ...el?.attrs };
     const d = DOMAINS.find((x) => x.id === a.domain);
-    wrap?.querySelector('.ln-attrs')?.replaceChildren(...[
-      d && h('span', {}, h('span', { class: 'dot ' + d.id }), d.label),
-      a.due ? h('span', {}, '📅 ' + label(a.due)) : ta?.attrs && 'due' in ta.attrs && h('span', {}, 'Sans date'),
-      t?.remind_at && !t.done && h('span', {}, '🔔 ' + timeOf(t.remind_at)),
-      t?.repeat && h('span', { title: 'Se répète' }, '↻'),
-      t?.done && h('span', {}, '✓ Fait'),
-    ].filter(Boolean));
+    const picked = el?.attrs && 'due' in el.attrs;
+    const done = t?.done && !picked;
+    const bits = [
+      d && [h('span', { class: 'dot ' + d.id }), d.label],
+      done ? h('span', {}, 'Fait') : a.due ? h('span', { class: a.due < today() ? 'late' : '' }, label(a.due)) : picked && h('span', {}, 'Sans date'),
+      !done && t?.remind_at && h('span', { class: 'bell' }, '🔔 ' + timeOf(t.remind_at)),
+      !done && t?.repeat && h('span', { class: 'bell', title: 'Se répète' }, '↻'),
+    ].filter(Boolean);
+    if (!bits.length) return null;
+    return h('span', { class: 'meta ln-attrs' }, bits.flatMap((b, n) => (n ? [h('span', { class: 'sep' }), b] : [b])).flat());
   }
+  const paintAttrs = () => paint();
 
   function quitEditor() {
     clearTimeout(after);
@@ -419,7 +424,7 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
 
   const paint = () => {
     const note = get(current);
-    if (ta && note) hl.replaceChildren(...highlight(ta.value, ctxOf(note)), '\u200b');
+    if (ta && note) hl.replaceChildren(...[...highlight(ta.value, ctxOf(note)), '\u200b', attrsOf(ta)].filter(Boolean));
   };
 
   // Redessine tout le texte puis rouvre la ligne i (après une coupure ou une fusion de lignes).
@@ -476,7 +481,7 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     me.task = (was && tasksOf(note.id).find((x) => x.title.trim().toLowerCase() === was)) || null;
     ta = me;
     hl = h('div', { class: 'ln-hl', 'aria-hidden': 'true' });
-    wrap = h('div', { class: 'ln ln-edit' }, h('div', { class: 'ln-box' }, hl, me), h('div', { class: 'ln-attrs' }), sug);
+    wrap = h('div', { class: 'ln ln-edit' }, h('div', { class: 'ln-box' }, hl, me), sug);
     wrap.dataset.i = i;
     const view = $('note-view');
     const old = view.children[i];
