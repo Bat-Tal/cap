@@ -7,7 +7,7 @@ import { $, h, NOTE_SVG, LINK_SVG } from './ui.js';
 import { today, label, timeOf } from './dates.js';
 import { DOMAINS } from './store.js';
 import { findMarker, stripMarker, domainChoices, dateChoices } from './markers.js';
-import { renderBody, renderLine, inline, isNested, ownedLines, indentOf, highlight, linkedTitles, LINK_RE, TASK_RE, taskTitles, maskLinks } from './render.js';
+import { renderBody, renderLine, inline, isNested, ownedLines, indentOf, highlight, linkedTitles, LINK_RE, TASK_RE, BOX_RE, isRdvLine, taskTitles, maskLinks } from './render.js';
 
 const OPEN_KEY = 'cap.notes.open';
 const RECENT_KEY = 'cap.notes.recent';
@@ -43,7 +43,9 @@ export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTas
   // Une note dont la page parente a disparu est traitée comme une note de premier niveau.
   const parentOf = (n) => (exists(n.parent_id) ? n.parent_id : null);
   const childrenOf = (id) => state.notes.filter((n) => parentOf(n) === id).sort(byTitle);
-  const tasksOf = (id) => state.tasks.filter((t) => t.note_id === id);
+  // Ce qui est rangé dans une page : ses tâches et ses rendez-vous (les deux se placent dans le texte).
+  const isRdv = (t) => t.kind === 'rdv';
+  const tasksOf = (id) => [...state.tasks, ...(state.events ?? [])].filter((t) => t.note_id === id);
   const name = (n) => n.title || 'Sans titre';
 
   function ancestors(note) {
@@ -135,7 +137,7 @@ export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTas
     const to = Math.min(end, at + len + 60);
     const bare = (x) => x.replace(/\[\[|\]\]|\*\*/g, '');
     let before = bare(body.slice(from, at));
-    before = from === line ? before.replace(/^\s*(?:[-*•]\s+)?(?:\[[ xX]?\]\s+)?(?:#{1,3}\s+)?/, '') : '… ' + before;
+    before = from === line ? before.replace(/^\s*(?:[-*•]\s+)?(?:(?:\[[ xX]?\]|\([ xX]?\))\s+)?(?:#{1,3}\s+)?/, '') : '… ' + before;
     return [before, body.slice(at, at + len), bare(body.slice(at + len, to)) + (to < end ? ' …' : '')];
   }
 
@@ -189,8 +191,10 @@ export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTas
     let owner = null;
     const all = note.body.split('\n');
     const owned = ownedLines(all);
+    const rdvLines = new Set(); // titres placés avec « ( ) » : ce sont des rendez-vous
     all.forEach((line, i) => {
       const m = line.match(TASK_RE);
+      if (m && !owned[i] && isRdvLine(line)) rdvLines.add(m[1].toLowerCase());
       // En retrait plus loin que la tâche du dessus : avec une case c'est une sous-tâche, sans case c'est
       // son détail. Une ligne au même niveau qu'elle (la puce voisine, par exemple) reste dans la page.
       if (owner && owned[i]) {
@@ -224,8 +228,11 @@ export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTas
         t = old;
         mine.set(key, old);
       }
+      // La case écrite dans le texte dit ce que c'est : « ( ) » un rendez-vous, « [ ] » une tâche.
+      const rdv = rdvLines.has(key);
+      if (t && isRdv(t) !== rdv) attrs.kind = rdv ? 'rdv' : 'task';
       if (!t) {
-        mine.set(key, await store.add({ title, note_id: note.id, domain: domainOf(note), due: null, ...attrs, notes: extra.join('\n') }));
+        mine.set(key, await store.add({ title, note_id: note.id, domain: domainOf(note), due: null, ...(rdv ? { kind: 'rdv' } : {}), ...attrs, notes: extra.join('\n') }));
         made = true;
         continue;
       }
@@ -356,7 +363,7 @@ export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTas
     resolve: (title) => byName(title) ?? (appByName(title) ? { pending: true } : null),
     onLink: followLink,
     isChild: (target) => parentOf(target) === note.id,
-    task: (title) => {
+    task: (title, rdv = false) => {
       const t = tasksOf(note.id).find((x) => x.title.trim().toLowerCase() === title.toLowerCase());
       if (t) return taskRow(t, { showNote: false, stay: true, inline: true });
       // Ligne tout juste écrite, pas encore devenue une tâche : le rond et le bouton « ⋯ » la créent
@@ -366,7 +373,7 @@ export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTas
         const made = await adopt(title);
         if (made) then(made);
       };
-      return h('div', { class: 'task inline' },
+      return h('div', { class: 'task inline' + (rdv ? ' is-rdv' : '') },
         h('button', {
           class: 'check', 'aria-label': 'Marquer comme fait',
           onclick: tap((made) => toggleTask(made, $('note-view').querySelector(`.task[data-id="${made.id}"] .check`), true)),
@@ -444,7 +451,7 @@ export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTas
     stash();
     // Une case « [ ] » restée vide (posée par Entrée après une tâche) ne traîne pas dans le texte.
     const all = lines();
-    if (/^\s*(?:[-*•]\s+)?\[[ xX]?\]\s+$/.test(all[lineIdx] ?? '')) {
+    if (/^\s*(?:[-*•]\s+)?(?:\[[ xX]?\]|\([ xX]?\))\s+$/.test(all[lineIdx] ?? '')) {
       all[lineIdx] = '';
       setLines(all);
       touched();
@@ -522,6 +529,7 @@ export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTas
     const depth = mark && !inTask ? Math.min(6, Math.floor(indentOf(ta.value) / 2)) : 0;
     if (wrap) wrap.style.marginLeft = depth ? `${depth * 22}px` : '';
     box.classList.toggle('is-task', !!mark);
+    box.classList.toggle('is-rdv', !!mark && !nested && isRdvLine(ta.value));
     box.classList.toggle('is-sub', nested);
     box.classList.toggle('is-detail', inTask && !mark);
     box.classList.toggle('done', !!mark && !!ta.task?.done);
@@ -539,7 +547,7 @@ export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTas
   };
 
   // Longueur du « [ ] » qui ouvre une ligne de tâche (0 sinon). Le curseur n'y entre pas.
-  const taskPre = (v) => v.match(/^\s*(?:[-*•]\s+)?\[[ xX]?\]\s/)?.[0].length ?? 0;
+  const taskPre = (v) => v.match(BOX_RE)?.[0].length ?? 0;
   function clampCaret() {
     const p = ta ? taskPre(ta.value) : 0;
     if (p && ta.selectionStart < p) ta.setSelectionRange(p, Math.max(p, ta.selectionEnd));
@@ -654,6 +662,28 @@ export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTas
         me.value = v.slice(0, s) + '[' + v.slice(s, t) + ']' + v.slice(t);
         me.setSelectionRange(s + 1, t + 1);
         typed();
+      } else if (e.data === '(' && s === t && /^\s*(?:[-*•]\s+)?$/.test(v.slice(0, s))) {
+        // En tête de ligne, « ( » ouvre la case d'un rendez-vous, comme « [ » celle d'une tâche.
+        e.preventDefault();
+        me.value = v.slice(0, s) + '()' + v.slice(s);
+        me.setSelectionRange(s + 1, s + 1);
+        typed();
+      } else if (e.data === ')' && s === t && v[s] === ')' && /^\s*(?:[-*•]\s+)?\([ xX]?$/.test(v.slice(0, s))) {
+        // « () » en début de ligne : l'espace vient tout seul, et la case du rendez-vous apparaît aussitôt.
+        e.preventDefault();
+        if (!/^\s/.test(v.slice(s + 1))) {
+          me.value = v.slice(0, s + 1) + ' ' + v.slice(s + 1);
+          me.setSelectionRange(s + 2, s + 2);
+          return typed();
+        }
+        me.setSelectionRange(s + 1, s + 1);
+      } else if (e.data.length === 1 && !/[\sxX]/.test(e.data) && s === t && v[s] === ')'
+        && /^\s*(?:[-*•]\s+)?\($/.test(v.slice(0, s)) && !v.slice(s + 1).trim()) {
+        // « (titre » tapé d'une traite : la lettre passe après la case, « () titre ».
+        e.preventDefault();
+        me.value = v.slice(0, s + 1) + ' ' + e.data;
+        me.setSelectionRange(me.value.length, me.value.length);
+        typed();
       } else if (e.data === ']' && s === t && v[s] === ']') {
         e.preventDefault();
         // « [] » en début de ligne : l'espace vient tout seul, et le rond de la tâche apparaît aussitôt.
@@ -684,19 +714,19 @@ export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTas
         if (!sug.hidden && sug.firstChild) return sug.firstChild.click();
         // Une liste ou une série de tâches continue toute seule ; une ligne vide de liste l'arrête.
         // Un détail en retrait sous une tâche garde aussi son retrait à la ligne suivante.
-        const prefix = v.match(/^(\s*(?:[-*•]\s+)?\[[ xX]?\]\s+|\s*[-*•]\s+|\s+)/)?.[0] ?? '';
+        const prefix = v.match(/^(\s*(?:[-*•]\s+)?(?:\[[ xX]?\]|\([ xX]?\))\s+|\s*[-*•]\s+|\s+)/)?.[0] ?? '';
         if (prefix && v.trim() === prefix.trim()) {
           all[lineIdx] = '';
           setLines(all);
           touched();
           return rebuild(lineIdx, 0);
         }
-        const next = prefix.replace(/\[[xX]\]/, '[ ]');
+        const next = prefix.replace(/\[[xX]\]/, '[ ]').replace(/\([xX]\)/, '( )');
         all.splice(lineIdx, 1, v.slice(0, s), (s >= prefix.length ? next : '') + v.slice(t));
         setLines(all);
         touched();
         rebuild(lineIdx + 1, s >= prefix.length ? next.length : 0);
-      } else if (e.key === 'Backspace' && s === t && s === v.length && /^\s+\[[ xX]?\]\s*$/.test(v)) {
+      } else if (e.key === 'Backspace' && s === t && s === v.length && /^\s+(?:\[[ xX]?\]|\([ xX]?\))\s*$/.test(v)) {
         // Case vide en retrait : un retour arrière enlève la case d'un coup et garde le retrait,
         // pour écrire un détail de la tâche plutôt qu'une sous-tâche.
         e.preventDefault();
@@ -734,7 +764,7 @@ export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTas
         e.preventDefault();
         const above = all[lineIdx - 1] ?? '';
         const nested = TASK_RE.test(above) || /^\s+\S/.test(above);
-        if (!/^\s*(?:[-*•]\s|\[[ xX]?\])/.test(v) && !/^\s/.test(v) && !nested) return;
+        if (!/^\s*(?:[-*•]\s|\[[ xX]?\]|\([ xX]?\))/.test(v) && !/^\s/.test(v) && !nested) return;
         const cut = e.shiftKey ? Math.min(2, v.length - v.trimStart().length) : -2;
         me.value = cut < 0 ? '  ' + v : v.slice(cut);
         me.setSelectionRange(Math.max(0, s - cut), Math.max(0, s - cut));
@@ -782,16 +812,18 @@ export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTas
       Number(a.done) - Number(b.done) || a.created_at.localeCompare(b.created_at));
     const inText = new Set(taskTitles(holder.value).map((t) => t.toLowerCase()));
     const rest = tasks.filter((t) => !inText.has(t.title.trim().toLowerCase()));
-    // Les rendez-vous rangés dans la page s'affichent avec ses tâches, au-dessus d'elles.
-    const rdvs = (state.events ?? []).filter((e) => e.note_id === note.id)
+    // Les rendez-vous rangés dans la page (et pas placés dans son texte) s'affichent au-dessus des tâches.
+    const others = rest.length < tasks.length; // une partie est déjà dans le texte
+    const rdvs = rest.filter(isRdv)
       .sort((a, b) => Number(!!a.done) - Number(!!b.done) || (a.due ?? '9999').localeCompare(b.due ?? '9999'));
-    // Le compteur ne parle que de ce qui est listé ici, pas des tâches du texte. Ce qui est fini est replié au départ.
-    const total = rest.length + rdvs.length;
-    const done = rest.filter((t) => t.done).length + rdvs.filter((e) => e.done).length;
-    const shown = showDone ? rest : rest.filter((t) => !t.done);
+    const todos = rest.filter((t) => !isRdv(t));
+    // Le compteur ne parle que de ce qui est listé ici, pas de ce qui est dans le texte. Ce qui est fini est replié au départ.
+    const total = rest.length;
+    const done = rest.filter((t) => t.done).length;
+    const shown = showDone ? todos : todos.filter((t) => !t.done);
     const shownRdvs = showDone ? rdvs : rdvs.filter((e) => !e.done);
-    $('note-tasks-title').textContent = (rest.length < tasks.length ? 'Autres tâches' : rest.length || !rdvs.length ? 'Tâches' : '')
-      + (rdvs.length ? (rest.length || rest.length < tasks.length ? ' et rendez-vous' : 'Rendez-vous') : '');
+    $('note-tasks-title').textContent = (others ? 'Autres ' : '')
+      + (todos.length && rdvs.length ? 'tâches et rendez-vous' : rdvs.length ? 'rendez-vous' : 'tâches').replace(/^./, (c) => (others ? c : c.toUpperCase()));
     $('note-tasks-head').hidden = !total;
     $('note-progress').textContent = total ? `${done}/${total}` : '';
     $('note-progress').className = total && done === total ? 'all-done' : '';
@@ -1093,7 +1125,7 @@ export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTas
 
   // Sur une ligne de tâche : « # » propose les domaines, « | » les dates, comme dans la fiche.
   function suggestMarker(el) {
-    const mk = /^\s*(?:[-*•]\s+)?\[[ xX]?\]\s/.test(el.value) && findMarker(el.value, el.selectionStart, { note: false });
+    const mk = BOX_RE.test(el.value) && findMarker(el.value, el.selectionStart, { note: false });
     if (!mk) return hideSuggest();
     const pick = (patch) => (e) => {
       e.stopPropagation(); // sinon le tap remonte jusqu'au texte et ouvre une ligne
@@ -1362,7 +1394,8 @@ export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTas
 
   // Une tâche renommée, supprimée ou déliée depuis sa fiche : sa ligne « [ ] … » dans le texte suit.
   // « to » vide retire la ligne. Vaut pour une note comme pour la page d'une candidature, ouverte ou non.
-  async function moveTaskLine(id, from, to) {
+  // rdv (facultatif) : la case de la ligne suit le type choisi dans la fiche, « ( ) » ou « [ ] ».
+  async function moveTaskLine(id, from, to, rdv) {
     const note = get(id);
     if (!note || !from?.trim()) return;
     if (id === current) { quitEditor(); await save(); }
@@ -1370,7 +1403,10 @@ export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTas
     const body = note.body.split('\n').flatMap((line) => {
       const m = line.match(TASK_RE);
       if (!m || m[1].toLowerCase() !== key) return [line];
-      return to ? [line.slice(0, line.lastIndexOf(m[1])) + to] : [];
+      if (!to) return [];
+      let head = line.slice(0, line.lastIndexOf(m[1]));
+      if (rdv !== undefined) head = head.replace(/[\[(]([ xX]?)[\])](\s+)$/, (_, c, sp) => (rdv ? `(${c})` : `[${c}]`) + sp);
+      return [head + to];
     }).join('\n');
     if (body === note.body) return;
     await store.updateNote(id, { body });

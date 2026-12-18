@@ -151,7 +151,7 @@ function editSub(task, sub, span) {
 // Entrée l'enregistre et ouvre la suivante ; laissée vide, elle disparaît.
 function newSub(taskId, at) {
   const row = document.querySelector(`#note-view .task[data-id="${taskId}"]`);
-  const task = state.tasks.find((t) => t.id === taskId);
+  const task = [...state.tasks, ...state.events].find((t) => t.id === taskId);
   if (!row || !task) return;
   const lines = task.notes ? task.notes.split('\n') : [];
   at = Math.min(at, lines.length);
@@ -196,7 +196,7 @@ function newSub(taskId, at) {
 // Sans détail encore, une zone vide s'ouvre au-dessus des sous-tâches ; « fresh » commence une nouvelle ligne.
 function openDetail(taskId, fromEnd = 0, fresh = false) {
   const row = document.querySelector(`#note-view .task[data-id="${taskId}"]`);
-  const task = state.tasks.find((t) => t.id === taskId);
+  const task = [...state.tasks, ...state.events].find((t) => t.id === taskId);
   if (!row || !task) return;
   const text = (task.notes ?? '').split('\n').filter((l) => !SUB_RE.test(l)).join('\n').trim();
   let el = row.querySelector('.inline-detail');
@@ -292,6 +292,9 @@ function taskRow(task, { showDate = true, showNote = true, stay = false, inline 
     h('span', { class: 'dot ' + task.domain }),
     domainLabel(task.domain),
     ...companyMeta(firm),
+    // Un rendez-vous placé dans une page : son heure, comme dans l'agenda.
+    isEvent(task) && task.start_time && h('span', { class: 'sep' }),
+    isEvent(task) && task.start_time && h('strong', { class: 'event-time' }, hourLabel(task.start_time)),
     (task.done ? doneDay(task) : showDate && task.due) && h('span', { class: 'sep' }),
     // Tâche cochée : on montre le jour où elle a été faite, plus son échéance.
     task.done
@@ -312,7 +315,7 @@ function taskRow(task, { showDate = true, showNote = true, stay = false, inline 
   let held = false;
   const hold = () => { held = true; navigator.vibrate?.(15); setDoing(task, !doing); };
   return h('div', {
-    class: 'task' + (task.done ? ' done' : '') + (doing ? ' doing' : '') + (inline ? ' inline' : '') + (folded.has(task.id) ? ' subs-folded' : ''),
+    class: 'task' + (isEvent(task) ? ' is-rdv' : '') + (task.done ? ' done' : '') + (doing ? ' doing' : '') + (inline ? ' inline' : '') + (folded.has(task.id) ? ' subs-folded' : ''),
     'data-id': task.id,
   },
     h('button', {
@@ -1163,7 +1166,7 @@ function renderSheetKind() {
     : 'Précisions, référence… [[ pour citer une page';
   $('e-notes-suggest').hidden = true;
   detailMode(true);
-  $('e-subs-field').hidden = rdv;
+  $('e-subs-field').hidden = false; // un rendez-vous a ses sous-tâches aussi (choses à préparer, à apporter)
 }
 
 // Sans identifiant, la fiche crée un nouvel élément à l'enregistrement.
@@ -1221,7 +1224,7 @@ function setupSheet() {
 
   $('e-delete').addEventListener('click', async () => {
     if (!confirm(state.editKind === 'rdv' ? 'Supprimer ce rendez-vous ?' : 'Supprimer cette tâche ?')) return;
-    const gone = state.tasks.find((x) => x.id === state.editing);
+    const gone = [...state.tasks, ...state.events].find((x) => x.id === state.editing);
     await store.remove(state.editing);
     // Sa ligne quitte aussi le texte de sa note, sinon la tâche y renaîtrait.
     if (gone?.note_id) await notes.moveTaskLine(gone.note_id, gone.title, null);
@@ -1273,7 +1276,9 @@ function setupSheet() {
     // Tâche rattachée à une autre note : la ligne quitte l'ancienne.
     if (before?.note_id) {
       const moved = patch.note_id !== before.note_id;
-      if (moved || before.title.trim() !== title) await notes.moveTaskLine(before.note_id, before.title, moved ? null : title);
+      // Tâche devenue rendez-vous (ou l'inverse) : sa case dans le texte change avec elle, « [ ] » ↔ « ( ) ».
+      const retyped = (before.kind ?? 'task') !== kind;
+      if (moved || retyped || before.title.trim() !== title) await notes.moveTaskLine(before.note_id, before.title, moved ? null : title, rdv);
     }
     sheet.close();
     await refresh();
@@ -1349,6 +1354,7 @@ function suggestDetailLink() {
       el.focus();
       el.setSelectionRange(head.length, head.length);
       box.hidden = true;
+      paintDetail(); // le texte saisi est transparent : c'est le calque coloré qui le montre
     },
   }, h('span', { class: 'wl-icon', html: NOTE_SVG }), x.title)));
 }

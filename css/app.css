@@ -1146,3 +1146,8 @@ body.ios .kbd-bar .kbd-done { display: none; }
 .note-link.cited { background: color-mix(in srgb, var(--link) 12%, transparent); color: var(--link); }
 .note-link.to-job { background: color-mix(in srgb, var(--job) 14%, transparent); color: var(--job); }
 .note-rdvs { margin-bottom: 10px; }
+
+/* Un rendez-vous placé dans le texte d'une page, avec « ( ) » : même ligne qu'une tâche, case carrée. */
+.task.is-rdv .check i { border-radius: 8px; border-color: var(--accent); }
+.ln-box.is-task.is-rdv::before { border-radius: 7px; border-color: var(--accent); }
+.task.is-rdv .event-time { font-weight: 700; color: var(--text); }

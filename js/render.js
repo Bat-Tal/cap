@@ -11,7 +11,11 @@ export function linkedTitles(text) {
 }
 
 // Une ligne « [ ] Titre » est une tâche placée dans le texte. Son état vient de la to-do, pas du texte.
-export const TASK_RE = /^\s*(?:[-*•]\s+)?\[[ xX]?\]\s+(\S.*?)\s*$/;
+// Une case en tête de ligne : « [ ] » place une tâche, « ( ) » un rendez-vous. Tout le reste est commun.
+export const TASK_RE = /^\s*(?:[-*•]\s+)?(?:\[[ xX]?\]|\([ xX]?\))\s+(\S.*?)\s*$/;
+// La case seule, avec ce qui la précède et l'espace qui la suit (le titre peut encore manquer).
+export const BOX_RE = /^\s*(?:[-*•]\s+)?(?:\[[ xX]?\]|\([ xX]?\))\s/;
+export const isRdvLine = (line) => /^\s*(?:[-*•]\s+)?\(/.test(line ?? '') && BOX_RE.test(line ?? '');
 
 export function taskTitles(text) {
   return (text ?? '').split('\n').map((l) => l.match(TASK_RE)?.[1]).filter(Boolean);
@@ -93,7 +97,7 @@ export function renderLine(line, ctx, nested = false) {
   if (todo) {
     // Une tâche en retrait sous une puce est décalée comme elle (deux espaces par niveau).
     const depth = Math.min(6, Math.floor(indentOf(line) / 2));
-    return h('div', { class: 'ln ln-task', style: depth ? `margin-left:${depth * 22}px` : null }, ctx.task(todo[1]));
+    return h('div', { class: 'ln ln-task', style: depth ? `margin-left:${depth * 22}px` : null }, ctx.task(todo[1], isRdvLine(line)));
   }
   const heading = line.match(/^(#{1,3})\s+(.+)/);
   if (heading) return h('h' + (heading[1].length + 1), { class: 'ln' }, inline(heading[2], ctx));
@@ -121,7 +125,7 @@ export function renderBody(text, ctx) {
 export function highlight(line, ctx) {
   const out = [];
   let rest = line;
-  const mark = line.match(/^(\s*(?:[-*•]\s+)?\[[ xX]?\]\s|#{1,3}\s|\s*[-*•]\s)/);
+  const mark = line.match(/^(\s*(?:[-*•]\s+)?(?:\[[ xX]?\]|\([ xX]?\))\s|#{1,3}\s|\s*[-*•]\s)/);
   if (mark) {
     out.push(h('span', { class: 'hl-mark' }, mark[0]));
     rest = line.slice(mark[0].length);

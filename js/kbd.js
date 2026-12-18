@@ -37,10 +37,19 @@ const ACTIONS = {
   task(el) {
     if (el.matches('.sub-input')) { el.setSelectionRange(0, 0); return key(el, 'Backspace'); }
     const { from, text, c } = line(el);
-    const had = text.match(/^(\s*)(?:[-*•]\s+)?\[[ xX]?\]\s*/);
+    const had = text.match(/^(\s*)(?:[-*•]\s+)?(?:\[[ xX]?\]|\([ xX]?\))\s*/);
     if (had) return put(el, from + had[1].length, from + had[0].length, '', Math.max(from + had[1].length, c - (had[0].length - had[1].length)));
     const pre = text.match(/^(\s*)(?:[-*•]\s+)?/);
     put(el, from + pre[1].length, from + pre[0].length, '[ ] ', c - (pre[0].length - pre[1].length) + 4);
+  },
+  // Case de rendez-vous : même bascule, avec « ( ) ».
+  rdv(el) {
+    if (el.matches('.sub-input')) return;
+    const { from, text, c } = line(el);
+    const had = text.match(/^(\s*)(?:[-*•]\s+)?(?:\[[ xX]?\]|\([ xX]?\))\s*/);
+    if (had) return put(el, from + had[1].length, from + had[0].length, '', Math.max(from + had[1].length, c - (had[0].length - had[1].length)));
+    const pre = text.match(/^(\s*)(?:[-*•]\s+)?/);
+    put(el, from + pre[1].length, from + pre[0].length, '( ) ', c - (pre[0].length - pre[1].length) + 4);
   },
   // Puce de liste, même bascule.
   list(el) {
@@ -66,6 +75,7 @@ export function initKbd(h) {
     btn('out', 'Sortir d\'un cran', '⇤'),
     btn('in', 'Mettre en retrait', '⇥'),
     btn('task', 'Case de tâche', '☐', 'only-text'),
+    btn('rdv', 'Case de rendez-vous', '📅', 'only-line'),
     btn('list', 'Puce de liste', '•', 'only-line'),
     btn('page', 'Appeler une page', '[[', 'only-line'),
     btn('hash', 'Domaine', '#', 'only-line'),
