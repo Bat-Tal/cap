@@ -550,6 +550,10 @@ button:disabled { opacity: .5; }
   box-sizing: border-box; border: 2px solid var(--muted); border-radius: 50%;
 }
 .ln-box.is-task.done::before { background: var(--accent); border-color: var(--accent); }
+.ln-box { --indent: 0px; }
+.ln-hl, .ln-input { text-indent: calc(-1 * var(--indent)); }
+.ln-box.is-sub { font-size: 15px; }
+.ln-box.is-detail { font-size: 14px; }
 .ln-box.is-sub::before { top: calc(6px + (1lh - 19px) / 2); width: 19px; height: 19px; }
 .sub-title { flex: 1; }
 .task.inline .sub { cursor: text; }

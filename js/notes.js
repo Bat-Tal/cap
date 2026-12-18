@@ -434,11 +434,26 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     // à un rond, et le titre commence au même endroit. Rien ne bouge en ouvrant ou refermant la ligne.
     const box = hl.parentNode;
     const mark = taskPre(ta.value) ? hl.querySelector('.hl-mark') : null;
-    const nested = !!mark && /^\s/.test(ta.value) && isNested(lines(), lineIdx);
+    // En retrait sous une tâche, la ligne prend tout de suite la place du contenu de la tâche
+    // (dès le Tab, sans attendre de la quitter) : sous-tâche avec son petit rond, ou détail.
+    const inTask = isNested(lines(), lineIdx);
+    const nested = !!mark && inTask;
+    wrap?.classList.toggle('ln-nested', inTask);
     box.classList.toggle('is-task', !!mark);
     box.classList.toggle('is-sub', nested);
+    box.classList.toggle('is-detail', inTask && !mark);
     box.classList.toggle('done', !!mark && !!ta.task?.done);
     box.style.setProperty('--shift', mark ? `${Math.max(0, (nested ? 28 : 40) - mark.getBoundingClientRect().width)}px` : '0px');
+    // Les espaces du retrait d'un détail ne décalent pas son texte : il s'aligne comme en lecture.
+    let indent = 0;
+    const lead = inTask && !mark ? ta.value.match(/^\s+/)?.[0].length ?? 0 : 0;
+    if (lead && hl.firstChild?.nodeType === 3) {
+      const range = document.createRange();
+      range.setStart(hl.firstChild, 0);
+      range.setEnd(hl.firstChild, Math.min(lead, hl.firstChild.length));
+      indent = range.getBoundingClientRect().width;
+    }
+    box.style.setProperty('--indent', `${indent}px`);
   };
 
   // Longueur du « [ ] » qui ouvre une ligne de tâche (0 sinon). Le curseur n'y entre pas.
@@ -468,6 +483,10 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     // Un détail ou une sous-tâche est en cours d'écriture sous une tâche : on repasse quand ce sera fini,
     // pour ne pas redessiner la page sous les doigts.
     if ($('note-view').contains(document.activeElement)) { after = setTimeout(settle, 400); return; }
+    // Une sélection est en train de se faire dans le texte (souris ou doigt encore appuyé), ou vient
+    // d'être faite : redessiner la page l'effacerait. On attend qu'elle soit lâchée ou abandonnée.
+    const picked = window.getSelection();
+    if (pressing || (picked && !picked.isCollapsed && $('note-view').contains(picked.anchorNode))) { after = setTimeout(settle, 400); return; }
     if (await syncTasks()) return refresh();
     if (get(current)) renderTasks();
   }
@@ -977,12 +996,90 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     if (e.key === 'Enter') { e.preventDefault(); startEditing(); }
   });
 
+  // Tant que la souris ou le doigt reste appuyé après un appui dans le texte, la page n'est pas redessinée.
+  let pressing = false;
+  for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => { pressing = false; });
+
+  // Une sélection faite à la souris sur le texte affiché (plusieurs paragraphes d'un coup) s'efface
+  // avec Suppr ou Retour arrière, et se coupe avec Ctrl+X. Un paragraphe pris en entier disparaît ;
+  // un paragraphe pris en partie perd la partie choisie, et ce qui reste du premier et du dernier se rejoint.
+  function pickedLines() {
+    const g = window.getSelection();
+    const view = $('note-view');
+    if (!current || lineIdx !== null || !g || g.isCollapsed || !g.rangeCount) return null;
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '')) return null;
+    const range = g.getRangeAt(0);
+    if (!view.contains(range.commonAncestorContainer)) return null;
+    const parts = [];
+    for (const el of view.children) {
+      if (!el.classList.contains('ln') || !range.intersectsNode(el)) continue;
+      const whole = document.createRange();
+      whole.selectNodeContents(el);
+      const cut = whole.cloneRange();
+      if (range.compareBoundaryPoints(Range.START_TO_START, whole) > 0) cut.setStart(range.startContainer, range.startOffset);
+      if (range.compareBoundaryPoints(Range.END_TO_END, whole) < 0) cut.setEnd(range.endContainer, range.endOffset);
+      parts.push({ i: Number(el.dataset.i), text: cut.toString(), full: whole.toString() });
+    }
+    return parts.length ? parts : null;
+  }
+
+  function deletePicked() {
+    const parts = pickedLines();
+    if (!parts) return false;
+    const arr = lines();
+    const first = parts[0];
+    const last = parts[parts.length - 1];
+    // Ce qui reste d'un paragraphe du bord : null s'il part en entier, intact si rien n'y est vraiment pris
+    // ou si la partie choisie ne se retrouve pas telle quelle dans son texte (mise en forme, tâche).
+    const rest = (p, side) => {
+      const raw = arr[p.i] ?? '';
+      if (p.text === p.full) return null;
+      if (!p.text) return raw;
+      if (side === 'head' && raw.endsWith(p.text)) return raw.slice(0, raw.length - p.text.length);
+      if (side === 'tail' && raw.startsWith(p.text)) return raw.slice(p.text.length);
+      const at = raw.indexOf(p.text);
+      if (at < 0) return raw;
+      return side === 'tail' ? raw.slice(at + p.text.length) : side === 'head' ? raw.slice(0, at) : raw.slice(0, at) + raw.slice(at + p.text.length);
+    };
+    let kept;
+    if (first === last) kept = [rest(first, 'one')];
+    else {
+      const head = rest(first, 'head');
+      const tail = rest(last, 'tail');
+      const reached = first.text !== '' || first.full === '';
+      // Le premier paragraphe n'est que frôlé par la sélection : il reste entier, sur sa ligne.
+      kept = !reached ? [head, tail] : head != null && tail != null ? [head + tail] : [head ?? tail];
+    }
+    arr.splice(first.i, last.i - first.i + 1, ...kept.filter((x) => x != null));
+    if (!arr.length) arr.push('');
+    if (arr.join('\n') === holder.value) return false;
+    setLines(arr);
+    touched();
+    window.getSelection().removeAllRanges();
+    renderTasks();
+    clearTimeout(after);
+    after = setTimeout(settle, 250);
+    return true;
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.metaKey && !e.altKey && pickedLines() && deletePicked()) e.preventDefault();
+  });
+  document.addEventListener('cut', (e) => {
+    if (!pickedLines()) return;
+    const text = window.getSelection().toString();
+    if (!deletePicked()) return;
+    e.clipboardData?.setData('text/plain', text);
+    e.preventDefault();
+  });
+
   // Un tap sur une suggestion ne doit pas faire perdre le focus de la zone de saisie.
   sug.addEventListener('pointerdown', (e) => { if (!e.target.closest('input')) e.preventDefault(); });
 
   // Un tap sur une ligne la passe en écriture (sauf si on vient d'y sélectionner du texte).
   // Un tap sous le texte ouvre une nouvelle ligne à la fin.
   $('note-view').addEventListener('pointerdown', (e) => {
+    pressing = true;
     const l = e.target.closest('.ln');
     downLine = l && !l.classList.contains('ln-edit') ? Number(l.dataset.i) : null;
   });
