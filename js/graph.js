@@ -184,8 +184,21 @@ export function initGraph({ state, h, openNote, openApp }) {
       const to = under.get(node.top);
       if (to) node.depth += to.depth + 1;
     }
-    // Même société : les annonces se tiennent entre elles.
-    for (const group of firms.values()) {
+    // Même société : les annonces se tiennent entre elles. Deux noms qui partagent un mot propre
+    // (« Parfums Christian Dior » et « Christian Dior Couture ») comptent pour la même maison.
+    const family = new Map(); // nom de société → nom qui représente sa famille
+    const rootOf = (k) => { while (family.get(k) !== k) k = family.get(k); return k; };
+    const byWord = new Map();
+    for (const firm of firms.keys()) {
+      family.set(firm, firm);
+      for (const w of firmWords(firm)) {
+        if (byWord.has(w)) family.set(rootOf(firm), rootOf(byWord.get(w)));
+        else byWord.set(w, firm);
+      }
+    }
+    const groups = new Map();
+    for (const [firm, list] of firms) groups.set(rootOf(firm), [...(groups.get(rootOf(firm)) ?? []), ...list]);
+    for (const group of groups.values()) {
       for (let i = 0; i < group.length; i++) {
         for (let j = i + 1; j < group.length && (group.length <= 4 || j === i + 1); j++) add(group[i], group[j], 'firm');
       }
@@ -210,6 +223,14 @@ export function initGraph({ state, h, openNote, openApp }) {
   }
 
   // Ce qui change la carte : les pages, leurs titres, leurs liens, leur rangement, les annonces.
+  // Les mots qui font le nom d'une société, sans ceux qu'on retrouve partout (forme, pays, métier).
+  const COMMON = new Set(['france', 'paris', 'europe', 'groupe', 'group', 'international', 'worldwide', 'global', 'holding',
+    'company', 'societe', 'maison', 'les', 'des', 'the', 'and', 'sas', 'sarl', 'inc', 'ltd', 'gmbh',
+    'conseil', 'consulting', 'services', 'solutions', 'systems', 'systemes', 'technologies', 'digital', 'data', 'tech',
+    'parfums', 'couture', 'beaute', 'mode', 'luxe', 'retail', 'engines', 'bank', 'banque', 'assurance', 'assurances']);
+  const firmWords = (firm) => firm.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !COMMON.has(w));
+
   const signature = () => state.notes.map((n) => n.id + n.title + n.parent_id + linkedTitles(n.body).join()).join('|')
     + '#' + (state.apps ?? []).map((a) => a.id + a.title + a.company + a.note_id + a.closed + a.stage).join('|')
     + '#' + state.appNotes.map((n) => n.id + linkedTitles(n.body).join()).join('|');
