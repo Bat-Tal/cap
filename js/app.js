@@ -773,9 +773,21 @@ function renderSearch() {
     nodes.push(h('div', { class: 'group-title' }, `Rendez-vous (${foundEvents.length})`));
     nodes.push(h('div', { class: 'card' }, foundEvents.map((ev) => eventRow(ev))));
   }
-  if (foundTasks.length) {
-    nodes.push(h('div', { class: 'group-title' }, `Tâches (${foundTasks.length})`));
-    nodes.push(h('div', { class: 'card' }, foundTasks.map((t) => taskRow(t))));
+  // Dans l'ordre : ce qui reste à faire, les candidatures, les notes, et tout en bas ce qui est déjà fait.
+  const openTasks = foundTasks.filter((t) => !t.done);
+  const doneTasks = foundTasks.filter((t) => t.done);
+  if (openTasks.length) {
+    nodes.push(h('div', { class: 'group-title' }, `À faire (${openTasks.length})`));
+    nodes.push(h('div', { class: 'card' }, openTasks.map((t) => taskRow(t))));
+  }
+  if (foundApps.length) {
+    nodes.push(h('div', { class: 'group-title' }, `Candidatures (${foundApps.length})`));
+    nodes.push(h('div', { class: 'card' }, foundApps.map(({ a, inTitle, text }) =>
+      h('button', { type: 'button', class: 'found-note found-app' + (a.closed ? ' closed' : ''), onclick: () => jobs.openPage(a) },
+        h('span', { class: 'found-app-dot' }),
+        h('span', { class: 'found-text' },
+          h('strong', {}, [a.company, a.title].filter(Boolean).join(' · ') || 'Candidature'),
+          h('small', {}, inTitle ? [a.location, a.closed && 'clôturée'].filter(Boolean).join(' · ') : snippet(text, q)))))));
   }
   if (foundNotes.length) {
     nodes.push(h('div', { class: 'group-title' }, `Notes (${foundNotes.length})`));
@@ -786,14 +798,9 @@ function renderSearch() {
           h('strong', {}, n.title || 'Sans titre'),
           !inTitle && h('small', {}, snippet(n.body, q)))))));
   }
-  if (foundApps.length) {
-    nodes.push(h('div', { class: 'group-title' }, `Candidatures (${foundApps.length})`));
-    nodes.push(h('div', { class: 'card' }, foundApps.map(({ a, inTitle, text }) =>
-      h('button', { type: 'button', class: 'found-note found-app' + (a.closed ? ' closed' : ''), onclick: () => jobs.openPage(a) },
-        h('span', { class: 'found-app-dot' }),
-        h('span', { class: 'found-text' },
-          h('strong', {}, [a.company, a.title].filter(Boolean).join(' · ') || 'Candidature'),
-          h('small', {}, inTitle ? [a.location, a.closed && 'clôturée'].filter(Boolean).join(' · ') : snippet(text, q)))))));
+  if (doneTasks.length) {
+    nodes.push(h('div', { class: 'group-title' }, `Tâches terminées (${doneTasks.length})`));
+    nodes.push(h('div', { class: 'card' }, doneTasks.map((t) => taskRow(t))));
   }
   if (!nodes.length) nodes.push(h('div', { class: 'empty' }, h('strong', {}, 'Rien trouvé'), `Aucune note, tâche, candidature ni rendez-vous ne contient « ${state.query.trim()} ».`));
   $('results-' + state.screen).replaceChildren(...nodes);
