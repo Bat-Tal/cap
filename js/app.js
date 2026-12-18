@@ -84,9 +84,10 @@ function editSub(task, sub, span) {
     await store.update(task.id, { notes: lines.join('\n') });
     await refresh();
   };
-  input.addEventListener('keydown', (e) => {
+  input.addEventListener('keydown', async (e) => {
     e.stopPropagation();
-    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    // Entrée enregistre et ouvre la sous-tâche suivante, comme une liste qui continue.
+    if (e.key === 'Enter') { e.preventDefault(); const keep = !!input.value.trim(); await finish(true); if (keep) newSub(task.id, sub.i + 1); }
     else if (e.key === 'Escape') finish(false);
   });
   input.addEventListener('blur', () => finish(true));
@@ -95,8 +96,41 @@ function editSub(task, sub, span) {
   input.select();
 }
 
-// Le détail d'une tâche devient une zone de saisie : Entrée ou un clic ailleurs enregistre,
-// Maj+Entrée va à la ligne, Échap annule. Les sous-tâches ne bougent pas.
+// Une sous-tâche vide à remplir, glissée dans la tâche à la ligne « at » de son détail.
+// Entrée l'enregistre et ouvre la suivante ; laissée vide, elle disparaît.
+function newSub(taskId, at) {
+  const row = document.querySelector(`#note-view .task[data-id="${taskId}"]`);
+  const task = state.tasks.find((t) => t.id === taskId);
+  if (!row || !task) return;
+  const lines = task.notes ? task.notes.split('\n') : [];
+  at = Math.min(at, lines.length);
+  let box = row.querySelector('.subs');
+  if (!box) row.querySelector('.body').append(box = h('div', { class: 'subs' }));
+  const input = h('input', { type: 'text', class: 'sub-input', placeholder: 'Sous-tâche', 'aria-label': 'Nouvelle sous-tâche', autocomplete: 'off' });
+  const el = h('div', { class: 'sub', onclick: (e) => e.stopPropagation() }, h('span', { class: 'sub-check' }, h('i')), input);
+  box.insertBefore(el, box.children[lines.slice(0, at).filter((l) => SUB_RE.test(l)).length] ?? null);
+  let over = false;
+  const finish = async (again) => {
+    if (over) return;
+    over = true;
+    const title = input.value.replace(/\s+/g, ' ').trim();
+    if (!title) return el.remove();
+    lines.splice(at, 0, `[ ] ${title}`);
+    await store.update(task.id, { notes: lines.join('\n') });
+    await refresh();
+    if (again) newSub(taskId, at + 1);
+  };
+  input.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') { over = true; el.remove(); }
+  });
+  input.addEventListener('blur', () => finish(false));
+  input.focus();
+}
+
+// Le détail d'une tâche devient une zone de saisie où Entrée va à la ligne : un clic ailleurs
+// enregistre, Échap annule. Les sous-tâches ne bougent pas.
 function editDetail(task, text, el) {
   const area = h('textarea', { class: 'detail-input', rows: String(Math.max(1, text.split('\n').length)), 'aria-label': 'Détail de la tâche' });
   area.value = text;
@@ -114,8 +148,7 @@ function editDetail(task, text, el) {
   area.addEventListener('input', () => { area.rows = Math.max(1, area.value.split('\n').length); });
   area.addEventListener('keydown', (e) => {
     e.stopPropagation();
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); finish(true); }
-    else if (e.key === 'Escape') finish(false);
+    if (e.key === 'Escape') finish(false);
   });
   area.addEventListener('blur', () => finish(true));
   el.replaceWith(area);

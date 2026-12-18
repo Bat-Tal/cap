@@ -54,7 +54,22 @@ function inline(text, ctx) {
 
 // Une ligne du texte donne un bloc. ctx.resolve(titre) renvoie la note correspondante ou null ;
 // ctx.onLink(titre, note) gère le tap ; ctx.task(titre) dessine une tâche placée dans le texte.
-export function renderLine(line, ctx) {
+// Une ligne en retrait sous une tâche lui appartient (sous-tâche avec une case, détail sans).
+export function isNested(lines, i) {
+  if (!/^\s+\S/.test(lines[i] ?? '')) return false;
+  let j = i - 1;
+  while (j >= 0 && /^\s+\S/.test(lines[j])) j--;
+  return j >= 0 && TASK_RE.test(lines[j]);
+}
+
+// nested : la ligne attend d'être rangée dans la tâche du dessus ; elle en a déjà l'allure.
+export function renderLine(line, ctx, nested = false) {
+  if (nested && ctx.task) {
+    const sub = line.match(TASK_RE);
+    return h('div', { class: 'ln ln-nested' }, sub
+      ? h('span', { class: 'sub' }, h('i'), h('span', {}, sub[1]))
+      : h('span', { class: 'detail inline-detail' }, line.trim()));
+  }
   const todo = ctx.task && line.match(TASK_RE);
   if (todo) return h('div', { class: 'ln ln-task' }, ctx.task(todo[1]));
   const heading = line.match(/^(#{1,3})\s+(.+)/);
@@ -70,8 +85,9 @@ export function renderLine(line, ctx) {
 }
 
 export function renderBody(text, ctx) {
-  return text.split('\n').map((line, i) => {
-    const el = renderLine(line, ctx);
+  const all = text.split('\n');
+  return all.map((line, i) => {
+    const el = renderLine(line, ctx, isNested(all, i));
     el.dataset.i = i;
     return el;
   });

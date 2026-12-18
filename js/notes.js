@@ -7,7 +7,7 @@ import { $, h, NOTE_SVG, LINK_SVG } from './ui.js';
 import { today, label, timeOf } from './dates.js';
 import { DOMAINS } from './store.js';
 import { findMarker, stripMarker, domainChoices, dateChoices } from './markers.js';
-import { renderBody, renderLine, highlight, linkedTitles, LINK_RE, TASK_RE, taskTitles, maskLinks } from './render.js';
+import { renderBody, renderLine, isNested, highlight, linkedTitles, LINK_RE, TASK_RE, taskTitles, maskLinks } from './render.js';
 
 const OPEN_KEY = 'cap.notes.open';
 const RECENT_KEY = 'cap.notes.recent';
@@ -380,11 +380,14 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     }
     const note = get(current);
     park();
-    const el = note ? renderLine(lines()[lineIdx] ?? '', ctxOf(note)) : h('div', { class: 'ln' });
+    const el = note ? renderLine(lines()[lineIdx] ?? '', ctxOf(note), isNested(lines(), lineIdx)) : h('div', { class: 'ln' });
     el.dataset.i = lineIdx;
-    wrap.replaceWith(el);
+    // L'état est remis à zéro avant de retirer la ligne : retirer un champ qui a le focus déclenche
+    // aussitôt son « blur », qui ne doit pas refermer la ligne une seconde fois.
+    const old = wrap;
     lineIdx = null;
     wrap = ta = hl = null;
+    old.replaceWith(el);
   }
 
   // Ce qu'on a choisi avec # ou | sur la ligne en cours attend, rangé sous le titre de la tâche,
@@ -445,6 +448,9 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     const id = current;
     await save();
     if (current !== id || lineIdx !== null) return;
+    // Un détail ou une sous-tâche est en cours d'écriture sous une tâche : on repasse quand ce sera fini,
+    // pour ne pas redessiner la page sous les doigts.
+    if ($('note-view').contains(document.activeElement)) { after = setTimeout(settle, 400); return; }
     if (await syncTasks()) return refresh();
     if (get(current)) renderTasks();
   }
@@ -484,6 +490,26 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     hl = h('div', { class: 'ln-hl', 'aria-hidden': 'true' });
     wrap = h('div', { class: 'ln ln-edit' }, h('div', { class: 'ln-box' }, hl, me), sug);
     wrap.dataset.i = i;
+    // Le détail et les sous-tâches de la tâche restent sous son titre pendant qu'on l'écrit.
+    // Les toucher referme le titre et agit sur eux comme en lecture (cocher, réécrire sur place).
+    if (me.task?.notes?.trim()) {
+      const extras = h('div', { class: 'ln-extras' });
+      extras.append(...taskRow(me.task, { showNote: false, stay: true, inline: true }).querySelectorAll('.inline-detail, .subs'));
+      const KINDS = ['sub-check', 'sub-title', 'inline-detail'];
+      extras.addEventListener('pointerdown', (e) => e.preventDefault());
+      extras.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const hit = e.target.closest(KINDS.map((k) => '.' + k).join(', '));
+        if (!hit || ta !== me) return;
+        const sel = '.' + KINDS.find((k) => hit.classList.contains(k));
+        const n = [...extras.querySelectorAll(sel)].indexOf(hit);
+        const at = lineIdx;
+        quitEditor();
+        after = setTimeout(settle, 250);
+        $('note-view').children[at]?.querySelectorAll(sel)[n]?.click();
+      }, true);
+      wrap.insertBefore(extras, sug);
+    }
     const view = $('note-view');
     const old = view.children[i];
     if (old) old.replaceWith(wrap); else view.replaceChildren(wrap);

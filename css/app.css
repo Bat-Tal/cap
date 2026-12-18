@@ -535,6 +535,10 @@ button:disabled { opacity: .5; }
 /* Détail d'une tâche posée dans une page : sous le titre, en entier, et réécrit sur place. */
 .inline-detail { flex-basis: 100%; display: block; -webkit-line-clamp: none; line-clamp: none; overflow: visible; white-space: pre-line; cursor: text; }
 .detail-input { flex-basis: 100%; width: 100%; font: inherit; font-size: 14px; color: var(--text); background: color-mix(in srgb, var(--accent) 6%, transparent); border: 0; border-radius: 6px; padding: 2px 6px; margin: 0 -6px; outline: none; resize: none; }
+/* En écriture, le contenu de la tâche reste sous son titre ; une ligne en retrait pas encore rangée a déjà la même allure. */
+.ln-extras, .note-view .ln-nested { padding-left: 40px; min-height: 0; }
+.ln-extras { display: flex; flex-direction: column; gap: 3px; padding-top: 3px; }
+.ln-nested .sub { display: inline-flex; }
 /* Sous-tâches dans la fiche */
 .e-subs { display: flex; flex-direction: column; }
 .e-subs:empty { display: none; }
