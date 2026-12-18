@@ -1205,6 +1205,7 @@ function openSheet(task) {
   paintNote();
   renderSheetDomains();
   $('sheet').showModal();
+  titleMode(!!task.id);
   if (task.id) $('e-title').blur();
   else $('e-title').focus();
 }
@@ -1301,71 +1302,78 @@ citedIn = (text) => notes.citedPages(text);
 
 // Le détail de la fiche se lit d'abord (liens cliquables), un toucher le passe en saisie, où les [[liens]]
 // gardent leur couleur. Comme le commentaire d'une tâche dans une page.
-function paintDetail() {
-  const el = $('e-notes');
-  const out = [];
-  let last = 0;
-  for (const m of el.value.matchAll(/\[\[([^\[\]\n|]*)(?:\|[^\[\]\n]*)?\]\]/g)) {
-    if (m.index > last) out.push(el.value.slice(last, m.index));
-    out.push(h('span', { class: 'hl-' + notes.linkKind(m[1]) }, m[0]));
-    last = m.index + m[0].length;
-  }
-  out.push(el.value.slice(last) + '\u200b'); // garde la hauteur de la dernière ligne vide
-  $('e-notes-hl').replaceChildren(...out);
-  $('e-notes-hl').scrollTop = el.scrollTop;
+// id : celui du champ ; autour de lui « id-view » (lecture), « id-field » et « id-hl » (saisie colorée), « id-suggest » (propositions).
+function linkField(id) {
+  const el = $(id);
+  const view = $(id + '-view');
+  const field = $(id + '-field');
+  const layer = $(id + '-hl');
+  const box = $(id + '-suggest');
+  const paint = () => {
+    const out = [];
+    let last = 0;
+    for (const m of el.value.matchAll(/\[\[([^\[\]\n|]*)(?:\|[^\[\]\n]*)?\]\]/g)) {
+      if (m.index > last) out.push(el.value.slice(last, m.index));
+      out.push(h('span', { class: 'hl-' + notes.linkKind(m[1]) }, m[0]));
+      last = m.index + m[0].length;
+    }
+    out.push(el.value.slice(last) + '\u200b'); // garde la hauteur de la dernière ligne vide
+    layer.replaceChildren(...out);
+    layer.scrollTop = el.scrollTop;
+  };
+  const mode = (read) => {
+    const text = el.value.trim();
+    const on = read && !!text;
+    view.hidden = !on;
+    field.hidden = on;
+    box.hidden = true;
+    if (on) view.replaceChildren(...[].concat(linkify(text)));
+    else paint();
+  };
+  view.addEventListener('click', (e) => {
+    if (e.target.closest('.wikilink, a')) return;
+    mode(false);
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  });
+  // Un lien suivi depuis la fiche : elle s'enregistre et se ferme d'abord, pour laisser la place à la page.
+  view.addEventListener('click', (e) => {
+    if (!e.target.closest('.wikilink')) return;
+    const form = $('sheet-form');
+    if (form.checkValidity()) form.requestSubmit(); else $('sheet').close();
+  }, true);
+  el.addEventListener('input', paint);
+  el.addEventListener('scroll', () => { layer.scrollTop = el.scrollTop; });
+  el.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== el) mode(true); }, 120));
+  // « [[ » propose les pages et les candidatures, comme dans une note.
+  const suggest = () => {
+    const before = el.value.slice(0, el.selectionStart);
+    const m = before.match(/\[\[([^\[\]\n|]*)$/);
+    const found = m ? notes.linkChoices(m[1].trim().toLowerCase()) : [];
+    box.hidden = !found.length;
+    box.replaceChildren(...found.map((x) => h('button', {
+      type: 'button', class: 'chip page' + (x.job ? ' is-job' : ''),
+      onclick: (e) => {
+        e.preventDefault();
+        // Le lien remplace tout ce qui se trouve entre [[ et ]].
+        let rest = el.value.slice(el.selectionEnd);
+        const close = rest.match(/^[^\[\]\n]*\]\]/);
+        if (close) rest = rest.slice(close[0].length);
+        const head = before.slice(0, m.index) + `[[${x.title}]]`;
+        el.value = head + rest;
+        el.focus();
+        el.setSelectionRange(head.length, head.length);
+        box.hidden = true;
+        paint(); // le texte saisi est transparent : c'est le calque coloré qui le montre
+      },
+    }, h('span', { class: 'wl-icon', html: NOTE_SVG }), x.title)));
+  };
+  for (const type of ['input', 'keyup', 'click']) el.addEventListener(type, suggest);
+  box.addEventListener('pointerdown', (e) => e.preventDefault()); // le champ garde le curseur
+  return mode;
 }
-function detailMode(read) {
-  const text = $('e-notes').value.trim();
-  const on = read && !!text;
-  $('e-notes-view').hidden = !on;
-  $('e-notes-field').hidden = on;
-  if (on) $('e-notes-view').replaceChildren(...[].concat(linkify(text)));
-  else paintDetail();
-}
-$('e-notes-view').addEventListener('click', (e) => {
-  if (e.target.closest('.wikilink, a')) return;
-  detailMode(false);
-  const el = $('e-notes');
-  el.focus();
-  el.setSelectionRange(el.value.length, el.value.length);
-});
-// Un lien suivi depuis la fiche : elle s'enregistre et se ferme d'abord, pour laisser la place à la page.
-$('e-notes-view').addEventListener('click', (e) => {
-  if (!e.target.closest('.wikilink')) return;
-  const form = $('sheet-form');
-  if (form.checkValidity()) form.requestSubmit(); else $('sheet').close();
-}, true);
-$('e-notes').addEventListener('input', paintDetail);
-$('e-notes').addEventListener('scroll', () => { $('e-notes-hl').scrollTop = $('e-notes').scrollTop; });
-$('e-notes').addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== $('e-notes')) detailMode(true); }, 120));
-
-// Dans le détail de la fiche, « [[ » propose les pages et les candidatures, comme dans une note.
-function suggestDetailLink() {
-  const el = $('e-notes');
-  const box = $('e-notes-suggest');
-  const before = el.value.slice(0, el.selectionStart);
-  const m = before.match(/\[\[([^\[\]\n|]*)$/);
-  const found = m ? notes.linkChoices(m[1].trim().toLowerCase()) : [];
-  box.hidden = !found.length;
-  box.replaceChildren(...found.map((x) => h('button', {
-    type: 'button', class: 'chip page' + (x.job ? ' is-job' : ''),
-    onclick: (e) => {
-      e.preventDefault();
-      // Le lien remplace tout ce qui se trouve entre [[ et ]].
-      let rest = el.value.slice(el.selectionEnd);
-      const close = rest.match(/^[^\[\]\n]*\]\]/);
-      if (close) rest = rest.slice(close[0].length);
-      const head = before.slice(0, m.index) + `[[${x.title}]]`;
-      el.value = head + rest;
-      el.focus();
-      el.setSelectionRange(head.length, head.length);
-      box.hidden = true;
-      paintDetail(); // le texte saisi est transparent : c'est le calque coloré qui le montre
-    },
-  }, h('span', { class: 'wl-icon', html: NOTE_SVG }), x.title)));
-}
-for (const type of ['input', 'keyup', 'click']) $('e-notes').addEventListener(type, suggestDetailLink);
-$('e-notes-suggest').addEventListener('pointerdown', (e) => e.preventDefault()); // le champ garde le curseur
+const detailMode = linkField('e-notes');
+const titleMode = linkField('e-title'); // le titre d'une tâche ou d'un rendez-vous cite des pages comme le détail
 initKbd(h);
 graph = initGraph({
   state, h,

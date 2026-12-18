@@ -275,10 +275,15 @@
         <span>Type</span>
         <div class="chips" id="e-kind"></div>
       </div>
-      <label class="field">
+      <div class="field">
         <span id="e-title-label">Tâche</span>
-        <textarea id="e-title" rows="2" required></textarea>
-      </label>
+        <div id="e-title-view" class="detail-view title-view" title="Toucher pour modifier" hidden></div>
+        <div id="e-title-field" class="hl-field">
+          <div id="e-title-hl" class="hl-layer" aria-hidden="true"></div>
+          <textarea id="e-title" rows="2" required aria-labelledby="e-title-label"></textarea>
+        </div>
+      </div>
+      <div id="e-title-suggest" class="chips suggest e-notes-suggest" hidden></div>
       <div class="field">
         <span>Domaine</span>
         <div class="chips" id="e-domains"></div>
