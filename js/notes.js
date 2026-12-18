@@ -1210,5 +1210,22 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     if (id === current) holder.value = body;
   }
 
-  return { renderList, renderTasks, open, leave, home, forget, inJobs, moveTaskLine, current: () => current };
+  // Sortir d'une tâche au clavier : une nouvelle ligne s'ouvre en écriture juste sous la tâche « title »
+  // de la page ouverte (et sous ce qui est encore écrit en retrait dessous), au niveau du texte.
+  function lineAfterTask(title, text = '') {
+    if (!current || !get(current)) return false;
+    const arr = lines();
+    const key = title.trim().toLowerCase();
+    const i = arr.findIndex((l) => l.match(TASK_RE)?.[1].toLowerCase() === key);
+    if (i < 0) return false;
+    let j = i + 1;
+    while (j < arr.length && isNested(arr, j)) j++;
+    arr.splice(j, 0, text);
+    setLines(arr);
+    touched();
+    rebuild(j, text.length);
+    return true;
+  }
+
+  return { renderList, renderTasks, open, leave, home, forget, inJobs, moveTaskLine, lineAfterTask, current: () => current };
 }

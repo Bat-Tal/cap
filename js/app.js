@@ -89,6 +89,18 @@ function editSub(task, sub, span) {
     // Entrée enregistre et ouvre la sous-tâche suivante, comme une liste qui continue.
     if (e.key === 'Enter') { e.preventDefault(); const keep = !!input.value.trim(); await finish(true); if (keep) newSub(task.id, sub.i + 1); }
     else if (e.key === 'Escape') finish(false);
+    else if (e.key === 'Tab' && e.shiftKey) {
+      // Maj+Tab : la sous-tâche sort de la tâche et devient une tâche de la page, sur la ligne d'après.
+      e.preventDefault();
+      if (over) return;
+      over = true;
+      const title = input.value.replace(/\s+/g, ' ').trim();
+      const lines = (task.notes ?? '').split('\n');
+      lines.splice(sub.i, 1);
+      await store.update(task.id, { notes: lines.join('\n') });
+      await refresh();
+      notes.lineAfterTask(task.title, `[ ] ${title}`);
+    }
     else if (e.key === 'Backspace' && input.selectionStart === 0 && input.selectionEnd === 0) {
       // Retour arrière au début du titre : le rond s'en va, la sous-tâche devient une ligne du détail,
       // comme une tâche redevient une ligne ordinaire.
@@ -137,7 +149,17 @@ function newSub(taskId, at) {
   };
   input.addEventListener('keydown', (e) => {
     e.stopPropagation();
-    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    // Entrée sur une sous-tâche laissée vide arrête la liste : une ligne ordinaire s'ouvre sous la tâche.
+    // Maj+Tab ressort d'un cran : la suite s'écrit comme une tâche de la page.
+    if ((e.key === 'Enter' && !input.value.trim()) || (e.key === 'Tab' && e.shiftKey)) {
+      e.preventDefault();
+      if (over) return;
+      over = true;
+      const title = input.value.replace(/\s+/g, ' ').trim();
+      el.remove();
+      notes.lineAfterTask(task.title, e.key === 'Tab' ? `[ ] ${title}` : '');
+    }
+    else if (e.key === 'Enter') { e.preventDefault(); finish(true); }
     else if (e.key === 'Escape') { over = true; el.remove(); }
     // Retour arrière sur une sous-tâche encore vide : le rond s'en va, on écrit dans le détail.
     else if (e.key === 'Backspace' && !input.value) { e.preventDefault(); over = true; el.remove(); openDetail(taskId, 0, true); }
@@ -205,7 +227,21 @@ function editDetail(task, text, el, fromEnd = 0, fresh = false) {
   });
   area.addEventListener('keydown', (e) => {
     e.stopPropagation();
-    if (e.key === 'Escape') finish(false);
+    if (e.key === 'Escape') return finish(false);
+    // Sortir du détail au clavier : Entrée sur une dernière ligne restée vide ouvre une ligne ordinaire
+    // sous la tâche ; Maj+Tab y emmène la ligne en cours.
+    const v = area.value;
+    const c = area.selectionStart;
+    const from = v.lastIndexOf('\n', c - 1) + 1;
+    const to = v.indexOf('\n', c) < 0 ? v.length : v.indexOf('\n', c);
+    const out = e.key === 'Tab' && e.shiftKey;
+    const stop = e.key === 'Enter' && !e.shiftKey && c === v.length && !v.slice(from).trim();
+    if (!out && !stop) return;
+    e.preventDefault();
+    if (over) return;
+    const moved = out ? v.slice(from, to).trim() : '';
+    area.value = (v.slice(0, from) + v.slice(Math.min(v.length, to + (out ? 1 : 0)))).trim();
+    finish(true).then(() => notes.lineAfterTask(task.title, moved));
   });
   area.addEventListener('blur', () => finish(true));
   el.replaceWith(area);
