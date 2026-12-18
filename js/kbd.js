@@ -104,11 +104,15 @@ export function initKbd(h) {
       root.style.removeProperty('--vv-h');
     }
     if (bar.hidden) return;
-    // La ligne en cours reste lisible au-dessus de la barre.
     const el = field();
+    // Le champ a parfois disparu sans prévenir (clavier refermé pendant qu'une suggestion était
+    // ouverte, page redessinée) : la barre n'a plus rien à servir, elle se range.
+    if (!el) return sync();
+    // La ligne en cours reste lisible au-dessus de la barre, avec les suggestions affichées sous elle.
     const main = document.getElementById('note-main');
-    if (!el || !main) return;
-    const over = el.getBoundingClientRect().bottom + 12 - bar.getBoundingClientRect().top;
+    if (!main) return;
+    const box = el.closest('.ln-edit') ?? el;
+    const over = box.getBoundingClientRect().bottom + 12 - bar.getBoundingClientRect().top;
     if (over > 0) main.scrollTop += over;
   }
 
@@ -139,4 +143,7 @@ export function initKbd(h) {
   vv?.addEventListener('resize', place);
   vv?.addEventListener('scroll', place);
   window.addEventListener('resize', place);
+  // Après chaque frappe ou toucher : des suggestions ont pu s'ouvrir sous la ligne, ou le champ se fermer.
+  const later = () => setTimeout(place, 30);
+  for (const type of ['input', 'keyup', 'pointerup']) document.addEventListener(type, later, true);
 }
