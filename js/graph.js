@@ -386,9 +386,8 @@ export function initGraph({ state, h, openNote, openApp }) {
       ctx.fill();
       if (n === focus || n === selected) { ctx.lineWidth = 3; ctx.strokeStyle = colors.text; ctx.stroke(); }
       const strong = (focus && lit) || n === selected;
-      // Hors du réseau mis en avant, les plus gros points gardent leur nom, estompé comme eux : on s'y repère.
-      const big = !n.depth || n.r >= 10;
-      if (strong || ((!focus || big) && n.tv > 0.05)) labels.push([n, r, strong]);
+      // Hors du réseau mis en avant, les noms restent, estompés comme leur point, et suivent le zoom comme d'habitude.
+      if (strong || n.tv > 0.05) labels.push([n, r, strong]);
     }
     // Les noms ne se recouvrent jamais : le plus important d'abord (page allumée, puis la moins profonde,
     // puis la plus reliée) ; un nom qui tomberait sur un autre attend qu'on zoome.
@@ -416,7 +415,7 @@ export function initGraph({ state, h, openNote, openApp }) {
     for (const n of nodes) {
       if (!n.job || n.v < 0.02) continue;
       const lit = !focus || n === focus || focus.near.has(n);
-      const show = (focus && lit) || n === selected ? 1 : focus ? 0 : n.tv;
+      const show = (focus && lit) || n === selected ? 1 : n.tv * (focus ? DIM : 1);
       if (show < 0.05) continue;
       const r = n.r * scale * grow;
       ctx.globalAlpha = show * grow;
