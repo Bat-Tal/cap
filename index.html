@@ -320,10 +320,14 @@
         <div id="e-subs" class="e-subs"></div>
         <input id="e-sub-add" type="text" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" placeholder="+ Ajouter une sous-tâche" aria-label="Nouvelle sous-tâche">
       </div>
-      <label class="field">
+      <div class="field">
         <span>Détail</span>
-        <textarea id="e-notes" rows="3" placeholder="Précisions, référence… [[ pour citer une page"></textarea>
-      </label>
+        <div id="e-notes-view" class="detail-view" title="Toucher pour modifier" hidden></div>
+        <div id="e-notes-field" class="hl-field">
+          <div id="e-notes-hl" class="hl-layer" aria-hidden="true"></div>
+          <textarea id="e-notes" rows="3" aria-label="Détail" placeholder="Précisions, référence… [[ pour citer une page"></textarea>
+        </div>
+      </div>
       <div id="e-notes-suggest" class="chips suggest e-notes-suggest" hidden></div>
       <div class="field">
         <span>Note liée</span>

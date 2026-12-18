@@ -14,7 +14,7 @@ const RECENT_KEY = 'cap.notes.recent';
 const FAV_KEY = 'cap.notes.fav'; // ancien rangement des favorites, par appareil : repris une fois puis vidé
 const readIds = (key) => JSON.parse(localStorage.getItem(key) || '[]');
 
-export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh, show, toast, appHead }) {
+export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTask, refresh, show, toast, appHead }) {
   let current = null; // id de la note ouverte
   let openedTitle = ''; // son titre à l'ouverture, pour répercuter un renommage dans les liens
   let timer = null;
@@ -782,17 +782,24 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
       Number(a.done) - Number(b.done) || a.created_at.localeCompare(b.created_at));
     const inText = new Set(taskTitles(holder.value).map((t) => t.toLowerCase()));
     const rest = tasks.filter((t) => !inText.has(t.title.trim().toLowerCase()));
-    // Le compteur ne parle que de ces tâches-là, pas de celles du texte. Les terminées sont repliées au départ.
-    const done = rest.filter((t) => t.done).length;
+    // Les rendez-vous rangés dans la page s'affichent avec ses tâches, au-dessus d'elles.
+    const rdvs = (state.events ?? []).filter((e) => e.note_id === note.id)
+      .sort((a, b) => Number(!!a.done) - Number(!!b.done) || (a.due ?? '9999').localeCompare(b.due ?? '9999'));
+    // Le compteur ne parle que de ce qui est listé ici, pas des tâches du texte. Ce qui est fini est replié au départ.
+    const total = rest.length + rdvs.length;
+    const done = rest.filter((t) => t.done).length + rdvs.filter((e) => e.done).length;
     const shown = showDone ? rest : rest.filter((t) => !t.done);
-    $('note-tasks-title').textContent = rest.length < tasks.length ? 'Autres tâches' : 'Tâches';
-    $('note-tasks-head').hidden = !rest.length;
-    $('note-progress').textContent = rest.length ? `${done}/${rest.length}` : '';
-    $('note-progress').className = rest.length && done === rest.length ? 'all-done' : '';
+    const shownRdvs = showDone ? rdvs : rdvs.filter((e) => !e.done);
+    $('note-tasks-title').textContent = (rest.length < tasks.length ? 'Autres tâches' : rest.length || !rdvs.length ? 'Tâches' : '')
+      + (rdvs.length ? (rest.length || rest.length < tasks.length ? ' et rendez-vous' : 'Rendez-vous') : '');
+    $('note-tasks-head').hidden = !total;
+    $('note-progress').textContent = total ? `${done}/${total}` : '';
+    $('note-progress').className = total && done === total ? 'all-done' : '';
     $('note-done-toggle').hidden = !done;
-    $('note-done-toggle').textContent = showDone ? 'Masquer les terminées' : done > 1 ? `Voir les ${done} terminées` : 'Voir la terminée';
+    $('note-done-toggle').textContent = showDone ? 'Masquer ce qui est fini' : done > 1 ? `Voir les ${done} finis` : 'Voir celui qui est fini';
     $('note-done-toggle').setAttribute('aria-expanded', String(showDone));
     $('note-tasks').replaceChildren(
+      shownRdvs.length ? h('div', { class: 'card note-rdvs' }, shownRdvs.map((e) => eventRow(e, { showNote: false }))) : '',
       shown.length ? h('div', { class: 'card' }, shown.map((t) => taskRow(t, { showNote: false, stay: true }))) : '',
     );
 
@@ -1403,6 +1410,25 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     },
   };
   const detail = (text) => inline(text ?? '', looseCtx);
+  // Pour colorer un [[lien]] pendant qu'on l'écrit : vers une candidature, une page, ou rien encore.
+  const linkKind = (title) => {
+    const target = title.trim() ? looseCtx.resolve(title) : null;
+    return !target ? 'ghost' : target.app_id || target.pending ? 'job' : 'link';
+  };
+  // Les pages citées dans un détail, une fois chacune : pour les rappeler en pastilles quand le texte est coupé.
+  function citedPages(text) {
+    const seen = new Set();
+    const out = [];
+    for (const m of (text ?? '').matchAll(LINK_RE)) {
+      const title = m[1].trim();
+      const target = looseCtx.resolve(title);
+      const key = target?.id ?? title.toLowerCase();
+      if (!target || seen.has(key)) continue;
+      seen.add(key);
+      out.push({ id: target.id ?? null, title: target.pending ? title : target.app_id ? title : target.title || title, job: !!(target.app_id || target.pending), open: () => looseCtx.onLink(title, target) });
+    }
+    return out;
+  }
   // Ce que « [[ » propose : les pages, puis les candidatures en cours sous la forme « Société · Poste ».
   function linkChoices(q) {
     const jobsFound = state.apps.filter((a) => !a.closed && appLabel(a)).map((a) => ({ title: appLabel(a), job: true }));
@@ -1413,5 +1439,5 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
       .slice(0, 6);
   }
 
-  return { renderList, renderTasks, open, leave, home, forget, inJobs, moveTaskLine, lineAfterTask, detail, linkChoices, current: () => current };
+  return { renderList, renderTasks, open, leave, home, forget, inJobs, moveTaskLine, lineAfterTask, detail, linkChoices, linkKind, citedPages, current: () => current };
 }

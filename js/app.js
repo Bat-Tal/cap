@@ -31,6 +31,19 @@ const state = {
 
 // Le détail d'une tâche ou d'un rendez-vous, avec ses [[liens]] cliquables (branché une fois les notes prêtes).
 let linkify = (text) => text;
+let citedIn = () => [];
+// Sous une tâche ou un rendez-vous : la note liée, puis les pages citées dans le détail (sans doublon).
+// Le détail est coupé à deux lignes : sans ces pastilles, un lien écrit plus loin serait perdu.
+function pageChips(note, text) {
+  const cited = citedIn(text).filter((c) => !note || c.id !== note.id);
+  if (!note && !cited.length) return null;
+  const chip = (cls, title, open) => h('button', {
+    class: 'note-link' + cls, type: 'button', onclick: (e) => { e.stopPropagation(); open(); },
+  }, h('span', { html: NOTE_SVG }), title);
+  return h('span', { class: 'note-links' },
+    note && chip('', note.title || 'Sans titre', () => notes.open(note.id)),
+    cited.map((c) => chip(c.job ? ' to-job' : ' cited', c.title, c.open)));
+}
 const noteOf = (task) => (task.note_id ? [...state.notes, ...state.appNotes].find((n) => n.id === task.note_id) : null);
 // Tâche liée à la page d'une candidature : la société de l'offre, lue sur la candidature (donc toujours à jour).
 const companyOf = (task) => {
@@ -349,10 +362,7 @@ function taskRow(task, { showDate = true, showNote = true, stay = false, inline 
           'aria-label': (s.done ? 'Décocher : ' : 'Cocher : ') + s.title,
           onclick: (e) => { e.stopPropagation(); toggleSub(task, s.i, e.currentTarget); },
         }, h('i', { html: CHECK_SVG }), h('span', {}, s.title))))),
-      note && h('button', {
-        class: 'note-link', type: 'button',
-        onclick: (e) => { e.stopPropagation(); notes.open(note.id); },
-      }, h('span', { html: NOTE_SVG }), note.title || 'Sans titre'),
+      !inline && pageChips(note, text),
     ),
   );
 }
@@ -384,8 +394,8 @@ function dateBadge(iso) {
 }
 
 // compact : version courte pour le widget de l'accueil.
-function eventRow(ev, { compact = false } = {}) {
-  const note = noteOf(ev);
+function eventRow(ev, { compact = false, showNote = true } = {}) {
+  const note = showNote ? noteOf(ev) : null;
   const firm = companyOf(ev);
   const n = ev.due ? diffDays(ev.due, today()) : null;
   const soon = ev.done || n == null || n < 0 ? '' : n === 0 ? "Aujourd'hui" : n === 1 ? 'Demain' : `J-${n}`;
@@ -408,10 +418,7 @@ function eventRow(ev, { compact = false } = {}) {
       h('span', { class: 'title' }, ev.title),
       h('span', { class: 'meta' }, meta),
       !compact && text && h('span', { class: 'detail' }, linkify(text)),
-      !compact && note && h('button', {
-        class: 'note-link', type: 'button',
-        onclick: (e) => { e.stopPropagation(); notes.open(note.id); },
-      }, h('span', { html: NOTE_SVG }), note.title || 'Sans titre'),
+      !compact && pageChips(note, text),
     ),
     soon && h('span', { class: 'soon' }, soon),
   );
@@ -1155,6 +1162,7 @@ function renderSheetKind() {
     ? 'Lieu, personne à voir, choses à apporter… [[ pour citer une page'
     : 'Précisions, référence… [[ pour citer une page';
   $('e-notes-suggest').hidden = true;
+  detailMode(true);
   $('e-subs-field').hidden = rdv;
 }
 
@@ -1172,6 +1180,7 @@ function openSheet(task) {
   const noteLines = (task.notes ?? '').split('\n');
   state.editSubs = noteLines.map((l) => l.match(SUB_RE)).filter(Boolean).map((m) => ({ done: /x/i.test(m[1] ?? ''), title: m[2].trim() }));
   $('e-notes').value = noteLines.filter((l) => !SUB_RE.test(l)).join('\n').trim();
+  detailMode(true);
   $('e-sub-add').value = '';
   renderSheetSubs();
   $('e-time').value = task.remind_at ? timeOf(task.remind_at) : '';
@@ -1275,8 +1284,49 @@ function setupSheet() {
 
 setupSearch();
 
-const notes = initNotes({ state, store, taskRow, openTask: openSheet, toggleTask: toggle, refresh, show, toast, appHead: (note) => jobs.pageHead(note) });
+const notes = initNotes({ state, store, taskRow, eventRow, openTask: openSheet, toggleTask: toggle, refresh, show, toast, appHead: (note) => jobs.pageHead(note) });
 linkify = (text) => notes.detail(text);
+citedIn = (text) => notes.citedPages(text);
+
+// Le détail de la fiche se lit d'abord (liens cliquables), un toucher le passe en saisie, où les [[liens]]
+// gardent leur couleur. Comme le commentaire d'une tâche dans une page.
+function paintDetail() {
+  const el = $('e-notes');
+  const out = [];
+  let last = 0;
+  for (const m of el.value.matchAll(/\[\[([^\[\]\n|]*)(?:\|[^\[\]\n]*)?\]\]/g)) {
+    if (m.index > last) out.push(el.value.slice(last, m.index));
+    out.push(h('span', { class: 'hl-' + notes.linkKind(m[1]) }, m[0]));
+    last = m.index + m[0].length;
+  }
+  out.push(el.value.slice(last) + '\u200b'); // garde la hauteur de la dernière ligne vide
+  $('e-notes-hl').replaceChildren(...out);
+  $('e-notes-hl').scrollTop = el.scrollTop;
+}
+function detailMode(read) {
+  const text = $('e-notes').value.trim();
+  const on = read && !!text;
+  $('e-notes-view').hidden = !on;
+  $('e-notes-field').hidden = on;
+  if (on) $('e-notes-view').replaceChildren(...[].concat(linkify(text)));
+  else paintDetail();
+}
+$('e-notes-view').addEventListener('click', (e) => {
+  if (e.target.closest('.wikilink, a')) return;
+  detailMode(false);
+  const el = $('e-notes');
+  el.focus();
+  el.setSelectionRange(el.value.length, el.value.length);
+});
+// Un lien suivi depuis la fiche : elle s'enregistre et se ferme d'abord, pour laisser la place à la page.
+$('e-notes-view').addEventListener('click', (e) => {
+  if (!e.target.closest('.wikilink')) return;
+  const form = $('sheet-form');
+  if (form.checkValidity()) form.requestSubmit(); else $('sheet').close();
+}, true);
+$('e-notes').addEventListener('input', paintDetail);
+$('e-notes').addEventListener('scroll', () => { $('e-notes-hl').scrollTop = $('e-notes').scrollTop; });
+$('e-notes').addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== $('e-notes')) detailMode(true); }, 120));
 
 // Dans le détail de la fiche, « [[ » propose les pages et les candidatures, comme dans une note.
 function suggestDetailLink() {

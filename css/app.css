@@ -1127,3 +1127,22 @@ body.ios .kbd-bar .kbd-done { display: none; }
 .page-row.cited small { color: var(--muted); font-size: 13px; font-weight: 400; }
 .page-row.cited.done .tree-name { color: var(--muted); }
 .cited-ico { flex: none; width: 20px; text-align: center; font-size: 15px; }
+
+/* Fiche : le détail en lecture (liens cliquables), puis en saisie avec les [[liens]] colorés par-dessous. */
+.detail-view {
+  border: 1px solid var(--line); border-radius: 12px; background: var(--bg); padding: 12px 14px; min-height: 48px;
+  white-space: pre-line; overflow-wrap: anywhere; cursor: text;
+}
+.detail-view[hidden], .hl-field[hidden] { display: none; }
+.hl-field { position: relative; }
+.hl-field .hl-layer {
+  position: absolute; inset: 0; padding: 12px 14px; border: 1px solid transparent; border-radius: 12px; background: var(--bg);
+  white-space: pre-wrap; overflow-wrap: break-word; overflow: hidden; pointer-events: none; color: var(--text);
+}
+.hl-field textarea { position: relative; display: block; background: transparent; color: transparent; caret-color: var(--text); }
+.hl-field textarea::placeholder { color: var(--muted); opacity: .8; }
+/* Aperçu : la note liée et les pages citées dans le détail, côte à côte. */
+.note-links { display: flex; flex-wrap: wrap; gap: 6px; }
+.note-link.cited { background: color-mix(in srgb, var(--link) 12%, transparent); color: var(--link); }
+.note-link.to-job { background: color-mix(in srgb, var(--job) 14%, transparent); color: var(--job); }
+.note-rdvs { margin-bottom: 10px; }
