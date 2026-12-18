@@ -4,7 +4,9 @@
 // Les tâches affichées dans une note sont les mêmes objets que dans la to-do : un seul état, partout.
 
 import { $, h, NOTE_SVG, LINK_SVG } from './ui.js';
-import { today } from './dates.js';
+import { today, label } from './dates.js';
+import { DOMAINS } from './store.js';
+import { findMarker, stripMarker, domainChoices, dateChoices } from './markers.js';
 import { renderBody, renderLine, highlight, linkedTitles, LINK_RE, TASK_RE, taskTitles, maskLinks } from './render.js';
 
 const OPEN_KEY = 'cap.notes.open';
@@ -12,7 +14,7 @@ const RECENT_KEY = 'cap.notes.recent';
 const FAV_KEY = 'cap.notes.fav'; // ancien rangement des favorites, par appareil : repris une fois puis vidé
 const readIds = (key) => JSON.parse(localStorage.getItem(key) || '[]');
 
-export function initNotes({ state, store, taskRow, refresh, show, toast, appHead }) {
+export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh, show, toast, appHead }) {
   let current = null; // id de la note ouverte
   let openedTitle = ''; // son titre à l'ouverture, pour répercuter un renommage dans les liens
   let timer = null;
@@ -153,13 +155,22 @@ export function initNotes({ state, store, taskRow, refresh, show, toast, appHead
       const key = title.toLowerCase();
       const extra = subs.get(key) ?? [];
       const t = mine.get(key);
+      // Domaine et date choisis en tapant # ou | sur la ligne.
+      const attrs = pending.get(note.id + '\n' + key);
+      pending.delete(note.id + '\n' + key);
       if (!t) {
-        mine.set(key, await store.add({ title, note_id: note.id, domain: domainOf(note), due: null, notes: extra.join('\n') }));
+        mine.set(key, await store.add({ title, note_id: note.id, domain: domainOf(note), due: null, ...attrs, notes: extra.join('\n') }));
         made = true;
-      } else if (extra.length) {
+        continue;
+      }
+      if (extra.length) {
         const old = (t.notes ?? '').split('\n');
         const fresh = extra.filter((l) => !old.some((o) => o.replace(/\[[xX]\]/, '[ ]').trim() === l));
         if (fresh.length) await store.update(t.id, { notes: [t.notes, ...fresh].filter(Boolean).join('\n') });
+        made = true;
+      }
+      if (attrs) {
+        await store.update(t.id, attrs);
         made = true;
       }
     }
@@ -268,11 +279,34 @@ export function initNotes({ state, store, taskRow, refresh, show, toast, appHead
     isChild: (target) => parentOf(target) === note.id,
     task: (title) => {
       const t = tasksOf(note.id).find((x) => x.title.trim().toLowerCase() === title.toLowerCase());
-      return t
-        ? taskRow(t, { showNote: false, stay: true, inline: true })
-        : h('div', { class: 'task inline' }, h('span', { class: 'check' }, h('i')), h('div', { class: 'body' }, h('span', { class: 'title' }, title)));
+      if (t) return taskRow(t, { showNote: false, stay: true, inline: true });
+      // Ligne tout juste écrite, pas encore devenue une tâche : un tap la crée et réagit comme une vraie
+      // (le rond la coche, le titre ouvre sa fiche) au lieu de rouvrir la ligne en écriture.
+      const tap = (then) => async (e) => {
+        e.stopPropagation();
+        const made = await adopt(title);
+        if (made) then(made);
+      };
+      return h('div', { class: 'task inline' },
+        h('button', {
+          class: 'check', 'aria-label': 'Marquer comme fait',
+          onclick: tap((made) => toggleTask(made, $('note-view').querySelector(`.task[data-id="${made.id}"] .check`), true)),
+        }, h('i')),
+        h('div', { class: 'body', role: 'button', tabindex: '0', onclick: tap(openTask) }, h('span', { class: 'title' }, title)));
     },
   });
+
+  // Transforme tout de suite en tâche une ligne « [ ] Titre » du texte, sans attendre la fin de l'écriture.
+  async function adopt(title) {
+    const id = current;
+    quitEditor();
+    await save();
+    if (current !== id) return null;
+    await syncTasks();
+    await refresh();
+    if (current !== id) return null;
+    return tasksOf(id).find((x) => x.title.trim().toLowerCase() === title.toLowerCase()) ?? null;
+  }
 
   // Dessine le texte. La ligne en cours d'écriture, s'il y en a une, n'est jamais touchée.
   function renderText(note) {
@@ -326,6 +360,7 @@ export function initNotes({ state, store, taskRow, refresh, show, toast, appHead
   // Referme la ligne en cours : elle reprend sa mise en forme, sans toucher aux autres.
   function closeEditor() {
     if (lineIdx === null) return;
+    stash();
     const note = get(current);
     park();
     const el = note ? renderLine(lines()[lineIdx] ?? '', ctxOf(note)) : h('div', { class: 'ln' });
@@ -333,6 +368,27 @@ export function initNotes({ state, store, taskRow, refresh, show, toast, appHead
     wrap.replaceWith(el);
     lineIdx = null;
     wrap = ta = hl = null;
+  }
+
+  // Ce qu'on a choisi avec # ou | sur la ligne en cours attend, rangé sous le titre de la tâche,
+  // que la ligne devienne (ou retrouve) sa tâche dans syncTasks().
+  const pending = new Map();
+  function stash() {
+    const attrs = ta?.attrs;
+    const title = attrs && (lines()[lineIdx] ?? '').match(TASK_RE)?.[1];
+    if (!title || !current) return;
+    const key = current + '\n' + title.toLowerCase();
+    pending.set(key, { ...pending.get(key), ...attrs });
+  }
+
+  // Sous la ligne en cours : le rappel de ce qui vient d'être choisi.
+  function paintAttrs() {
+    const a = ta?.attrs ?? {};
+    const d = DOMAINS.find((x) => x.id === a.domain);
+    wrap?.querySelector('.ln-attrs')?.replaceChildren(...[
+      d && h('span', {}, h('span', { class: 'dot ' + d.id }), d.label),
+      'due' in a && h('span', {}, a.due ? '📅 ' + label(a.due) : 'Sans date'),
+    ].filter(Boolean));
   }
 
   function quitEditor() {
@@ -349,6 +405,7 @@ export function initNotes({ state, store, taskRow, refresh, show, toast, appHead
   function rebuild(i, caret) {
     const note = get(current);
     if (!note) return;
+    stash();
     park();
     lineIdx = null;
     wrap = ta = hl = null;
@@ -395,7 +452,7 @@ export function initNotes({ state, store, taskRow, refresh, show, toast, appHead
     me.value = arr[i];
     ta = me;
     hl = h('div', { class: 'ln-hl', 'aria-hidden': 'true' });
-    wrap = h('div', { class: 'ln ln-edit' }, h('div', { class: 'ln-box' }, hl, me), sug);
+    wrap = h('div', { class: 'ln ln-edit' }, h('div', { class: 'ln-box' }, hl, me), h('div', { class: 'ln-attrs' }), sug);
     wrap.dataset.i = i;
     const view = $('note-view');
     const old = view.children[i];
@@ -406,8 +463,8 @@ export function initNotes({ state, store, taskRow, refresh, show, toast, appHead
     me.setSelectionRange(c, c);
 
     me.addEventListener('input', typed);
-    me.addEventListener('blur', () => {
-      if (ta !== me) return;
+    me.addEventListener('blur', (e) => {
+      if (ta !== me || sug.contains(e.relatedTarget)) return; // le choix d'une date dans les puces garde la ligne ouverte
       closeEditor();
       after = setTimeout(settle, 250);
     });
@@ -763,7 +820,7 @@ export function initNotes({ state, store, taskRow, refresh, show, toast, appHead
     if (!el) return hideSuggest();
     const before = el.value.slice(0, el.selectionStart);
     const m = before.match(/\[\[([^\[\]\n|]*)$/);
-    if (!m) return hideSuggest();
+    if (!m) return suggestMarker(el);
     const q = (m[1] + el.value.slice(el.selectionStart, el.selectionEnd)).trim().toLowerCase();
     const found = state.notes
       .filter((x) => x.id !== current && x.title && x.title.toLowerCase().includes(q))
@@ -789,6 +846,32 @@ export function initNotes({ state, store, taskRow, refresh, show, toast, appHead
     sug.hidden = false;
   }
 
+  // Sur une ligne de tâche : « # » propose les domaines, « | » les dates, comme dans la fiche.
+  function suggestMarker(el) {
+    const mk = /^\s*(?:[-*•]\s+)?\[[ xX]?\]\s/.test(el.value) && findMarker(el.value, el.selectionStart, { note: false });
+    if (!mk) return hideSuggest();
+    const pick = (patch) => (e) => {
+      e.stopPropagation(); // sinon le tap remonte jusqu'au texte et ouvre une ligne
+      const r = stripMarker(el.value, mk);
+      el.value = r.value;
+      el.focus();
+      el.setSelectionRange(r.caret, r.caret);
+      el.attrs = { ...el.attrs, ...patch };
+      typed();
+      paintAttrs();
+    };
+    const chips = mk.kind === 'domain'
+      ? domainChoices(mk.q).map((d) => h('button', { type: 'button', class: 'chip', onclick: pick({ domain: d.id }) }, h('span', { class: 'dot ' + d.id }), d.label))
+      : dateChoices(mk.q).map((c) => h('button', { type: 'button', class: 'chip', onclick: pick({ due: c.value }) }, c.label));
+    if (mk.kind === 'date' && !mk.q) {
+      chips.push(h('label', { class: 'chip', onclick: (e) => e.stopPropagation() },
+        h('input', { type: 'date', 'aria-label': 'Autre date', onchange: (e) => pick({ due: e.target.value || null })(e) })));
+    }
+    if (!chips.length) return hideSuggest();
+    sug.replaceChildren(...chips);
+    sug.hidden = false;
+  }
+
   // ----- Événements -----
 
   $('note-title').addEventListener('input', () => { grow(); touched(); });
@@ -797,7 +880,7 @@ export function initNotes({ state, store, taskRow, refresh, show, toast, appHead
   });
 
   // Un tap sur une suggestion ne doit pas faire perdre le focus de la zone de saisie.
-  sug.addEventListener('pointerdown', (e) => e.preventDefault());
+  sug.addEventListener('pointerdown', (e) => { if (!e.target.closest('input')) e.preventDefault(); });
 
   // Un tap sur une ligne la passe en écriture (sauf si on vient d'y sélectionner du texte).
   // Un tap sous le texte ouvre une nouvelle ligne à la fin.

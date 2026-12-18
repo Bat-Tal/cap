@@ -479,6 +479,10 @@ button:disabled { opacity: .5; }
 .hl-link { color: var(--link); }
 .hl-page { color: var(--accent); }
 .ln-edit .suggest { margin: 8px 0 4px; }
+.ln-attrs { display: flex; gap: 12px; margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+.ln-attrs:empty { display: none; }
+.ln-attrs > span { display: inline-flex; align-items: center; gap: 6px; }
+.add .suggest { margin: 0 0 10px; }
 .fav { font-size: 22px; min-width: 40px; color: var(--muted); }
 .fav.on { color: #e8a200; }
 

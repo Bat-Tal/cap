@@ -11,7 +11,7 @@ export function linkedTitles(text) {
 }
 
 // Une ligne « [ ] Titre » est une tâche placée dans le texte. Son état vient de la to-do, pas du texte.
-export const TASK_RE = /^\s*(?:[-*•]\s+)?\[[ xX]?\]\s+(.+?)\s*$/;
+export const TASK_RE = /^\s*(?:[-*•]\s+)?\[[ xX]?\]\s+(\S.*?)\s*$/;
 
 export function taskTitles(text) {
   return (text ?? '').split('\n').map((l) => l.match(TASK_RE)?.[1]).filter(Boolean);

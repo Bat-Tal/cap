@@ -5,6 +5,7 @@ import { TASK_RE } from './render.js';
 import { confetti, party, surprise, streak, doneDay, winLine } from './fun.js';
 import { $, h, CHECK_SVG, HOURGLASS_SVG, NOTE_SVG } from './ui.js';
 import { initNotes } from './notes.js';
+import { findMarker, stripMarker, domainChoices, dateChoices } from './markers.js';
 import { initJobs } from './jobs.js';
 import { initTime } from './time.js';
 
@@ -628,7 +629,44 @@ function renderAddOptions() {
   );
   $('add-domains').replaceChildren(
     ...domainChips(d.domain, (id) => { d.domain = id; renderAddOptions(); }, false),
+    // La note choisie avec ## : un tap l'enlève.
+    d.note ? h('button', { type: 'button', class: 'chip page', title: 'Retirer la note liée', onclick: () => { d.note = null; renderAddOptions(); } },
+      h('span', { class: 'wl-icon', html: NOTE_SVG }), d.note.label + ' ×') : '',
   );
+}
+
+// Dans le champ d'ajout : « # » propose les domaines, « ## » les notes, « | » les dates.
+function suggestAdd() {
+  const input = $('add-input');
+  const box = $('add-suggest');
+  const d = state.draft;
+  const mk = findMarker(input.value, input.selectionStart ?? input.value.length);
+  const pick = (fn) => () => {
+    fn();
+    const r = stripMarker(input.value, mk);
+    input.value = r.value;
+    input.focus();
+    input.setSelectionRange(r.caret, r.caret);
+    $('add-btn').disabled = !input.value.trim();
+    box.hidden = true;
+    renderAddOptions();
+  };
+  const chip = (cls, onclick, ...kids) => h('button', { type: 'button', class: 'chip' + cls, onclick }, ...kids);
+  let chips = [];
+  if (mk?.kind === 'domain') {
+    chips = domainChoices(mk.q).map((x) => chip('', pick(() => { d.domain = x.id; }), h('span', { class: 'dot ' + x.id }), x.label));
+  } else if (mk?.kind === 'date') {
+    chips = dateChoices(mk.q).map((c) => chip('', pick(() => { d.due = c.value; }), c.label));
+  } else if (mk?.kind === 'note') {
+    const q = mk.q.toLowerCase();
+    chips = [
+      ...noteMatches(q).map((n) => chip(' page', pick(() => { d.note = { label: n.title, id: n.id }; }), h('span', { class: 'wl-icon', html: NOTE_SVG }), n.title)),
+      ...appMatches(q).map((a) => chip(' job', pick(() => { d.note = { label: appLabel(a), app: a.id }; d.domain = 'candidatures'; }), '💼 ' + appLabel(a))),
+      mk.q && !noteNamed(mk.q) ? chip(' create', pick(() => { d.note = { label: mk.q }; }), `+ Créer « ${mk.q} »`) : '',
+    ].filter(Boolean);
+  }
+  box.replaceChildren(...chips);
+  box.hidden = !chips.length;
 }
 
 function setupAdd() {
@@ -637,7 +675,16 @@ function setupAdd() {
   const opts = $('add-options');
 
   input.addEventListener('focus', () => { opts.hidden = false; renderAddOptions(); });
-  input.addEventListener('input', () => { $('add-btn').disabled = !input.value.trim(); });
+  input.addEventListener('input', () => { $('add-btn').disabled = !input.value.trim(); suggestAdd(); });
+  input.addEventListener('keyup', (e) => { if (e.key !== 'Enter') suggestAdd(); });
+  input.addEventListener('click', suggestAdd);
+  // Entrée valide la première proposition tant que des puces sont ouvertes.
+  input.addEventListener('keydown', (e) => {
+    const first = !$('add-suggest').hidden && $('add-suggest').querySelector('button');
+    if (e.key === 'Enter' && first) { e.preventDefault(); first.click(); }
+    else if (e.key === 'Escape') $('add-suggest').hidden = true;
+  });
+  $('add-suggest').addEventListener('pointerdown', (e) => e.preventDefault());
 
   // Les options se referment quand on quitte la zone d'ajout, champ vide.
   document.addEventListener('pointerdown', (e) => {
@@ -652,7 +699,14 @@ function setupAdd() {
     e.preventDefault();
     const title = input.value.trim();
     if (!title) return;
-    await store.add({ title, domain: state.draft.domain, due: state.draft.due });
+    // La note choisie avec ## : une page, celle d'une candidature (créée au besoin), ou une page à créer.
+    const n = state.draft.note;
+    const app = n?.app && state.apps.find((a) => a.id === n.app);
+    const note_id = !n ? null : app ? (await jobs.ensurePage(app)).id : n.id ?? (n.app ? null : (await store.addNote({ title: n.label })).id);
+    await store.add({ title, domain: state.draft.domain, due: state.draft.due, ...(note_id ? { note_id } : {}) });
+    state.draft.note = null;
+    $('add-suggest').hidden = true;
+    renderAddOptions();
     input.value = '';
     $('add-btn').disabled = true;
     await refresh();
@@ -869,7 +923,7 @@ function setupSheet() {
 
 setupSearch();
 
-const notes = initNotes({ state, store, taskRow, refresh, show, toast, appHead: (note) => jobs.pageHead(note) });
+const notes = initNotes({ state, store, taskRow, openTask: openSheet, toggleTask: toggle, refresh, show, toast, appHead: (note) => jobs.pageHead(note) });
 const settings = initSettings({ push, isLocal, toast });
 const jobs = initJobs({ state, store, refresh, toast, show, openNote: (id) => notes.open(id), currentNote: () => notes.current(), forgetNote: () => notes.forget() });
 const time = initTime({ state, store, refresh, toast });
