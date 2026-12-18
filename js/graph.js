@@ -82,6 +82,8 @@ export function initGraph({ state, h, openNote, openApp }) {
     gap = Number(gapInput.value);
     localStorage.setItem(GAP_KEY, String(gap));
     alpha = Math.max(alpha, 0.7); // la carte se replace tout de suite, sous le doigt
+    auto = false; // sans recadrage : sinon le zoom compenserait, et on ne verrait rien changer
+    track = null;
   });
   const gapRow = h('div', { class: 'graph-filter-group graph-gap' }, h('small', {}, 'Longueur des traits'),
     h('div', { class: 'graph-gap-row' }, h('span', {}, 'Courts'), gapInput, h('span', {}, 'Longs')));
@@ -322,15 +324,17 @@ export function initGraph({ state, h, openNote, openApp }) {
   // sa bulle seulement quand on est très loin. En zoomant, tout revient niveau par niveau.
   // Seuils en « fois le zoom où toute la carte tient à l'écran », par profondeur (0 = dossier de premier niveau).
   // Les seuils se répartissent entre deux bornes fixes selon la profondeur de la carte : avec trois niveaux
-  // ou avec six, le plus profond a son nom à 1,5 fois le zoom où tout tient à l'écran, jamais plus tard.
-  const TEXT_FROM = 0.55; const TEXT_TO = 1.5;
+  // ou avec six, le plus profond a son nom à 1,25 fois le zoom de référence (voir visibility), jamais plus tard.
+  const TEXT_FROM = 0.55; const TEXT_TO = 1.25;
   const BUBBLE_FROM = 0.3; const BUBBLE_TO = 0.9;
   const textAt = (d, deep) => (d < 1 ? 0 : deep <= 1 ? TEXT_FROM : TEXT_FROM + (TEXT_TO - TEXT_FROM) * (d - 1) / (deep - 1));
   // Seuls les dossiers de premier niveau restent toujours : de très loin, leurs pages s'effacent aussi, pas seulement les annonces.
   const bubbleAt = (d, deep) => (d < 1 ? 0 : deep <= 1 ? BUBBLE_FROM : BUBBLE_FROM + (BUBBLE_TO - BUBBLE_FROM) * (d - 1) / (deep - 1));
   const ramp = (z, at) => (at ? Math.max(0, Math.min(1, (z - at) / 0.2)) : 1);
   function visibility(focus) {
-    const z = view.k / kfit;
+    // La référence est le zoom où toute la carte tient à l'écran, sans dépasser 0,8 : une petite carte, qui tient
+    // à l'écran en très gros, n'oblige pas à zoomer encore pour lire ses derniers niveaux.
+    const z = view.k / Math.min(kfit, 0.8);
     const all = nodes.length <= 25;
     let deep = 0;
     for (const n of nodes) deep = Math.max(deep, n.depth ?? 0);
