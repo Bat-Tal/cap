@@ -22,7 +22,7 @@ export const maskLinks = (text) => (text ?? '').replace(LINK_RE, (m) => ' '.repe
 
 const INLINE_RE = /(\[\[[^\[\]\n]+\]\])|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(https?:\/\/[^\s<>]+)/g;
 
-function inline(text, ctx) {
+export function inline(text, ctx) {
   const out = [];
   let last = 0;
   for (const m of text.matchAll(INLINE_RE)) {

@@ -29,6 +29,8 @@ const state = {
   editDomain: 'perso',
 };
 
+// Le détail d'une tâche ou d'un rendez-vous, avec ses [[liens]] cliquables (branché une fois les notes prêtes).
+let linkify = (text) => text;
 const noteOf = (task) => (task.note_id ? [...state.notes, ...state.appNotes].find((n) => n.id === task.note_id) : null);
 // Tâche liée à la page d'une candidature : la société de l'offre, lue sur la candidature (donc toujours à jour).
 const companyOf = (task) => {
@@ -318,14 +320,14 @@ function taskRow(task, { showDate = true, showNote = true, stay = false, inline 
       onkeydown: (e) => { if (e.key === 'Enter') openSheet(task); },
     },
       h('span', { class: 'title' }, task.title),
-      !inline && text && h('span', { class: 'detail' }, text),
+      !inline && text && h('span', { class: 'detail' }, linkify(text)),
       meta.length > 0 && h('span', { class: 'meta' }, meta),
       inline && h('button', {
         type: 'button', class: 'task-more', 'aria-label': 'Ouvrir la fiche de la tâche', title: 'Ouvrir la fiche',
         onclick: (e) => { e.stopPropagation(); openSheet(task); },
       }, '⋯'),
       // Dans une page, le détail s'affiche sous la tâche et se réécrit sur place.
-      inline && text && h('div', { class: 'detail inline-detail', title: 'Cliquer pour modifier', onclick: (e) => { e.stopPropagation(); editDetail(task, text, e.currentTarget); } }, text),
+      inline && text && h('div', { class: 'detail inline-detail', title: 'Cliquer pour modifier', onclick: (e) => { e.stopPropagation(); editDetail(task, text, e.currentTarget); } }, linkify(text)),
       subs.length > 0 && h('div', { class: 'subs' }, subs.map((s) => (inline
         // Dans une page : le rond coche, le titre se réécrit sur place, comme pour la tâche.
         ? h('div', {
@@ -405,7 +407,7 @@ function eventRow(ev, { compact = false } = {}) {
     h('div', { class: 'event-body' },
       h('span', { class: 'title' }, ev.title),
       h('span', { class: 'meta' }, meta),
-      !compact && text && h('span', { class: 'detail' }, text),
+      !compact && text && h('span', { class: 'detail' }, linkify(text)),
       !compact && note && h('button', {
         class: 'note-link', type: 'button',
         onclick: (e) => { e.stopPropagation(); notes.open(note.id); },
@@ -1150,8 +1152,9 @@ function renderSheetKind() {
   $('e-repeat-field').hidden = rdv;
   $('e-start-field').hidden = !rdv;
   $('e-notes').placeholder = rdv
-    ? 'Lieu, personne à voir, choses à apporter…'
-    : 'Précisions, lien, référence…';
+    ? 'Lieu, personne à voir, choses à apporter… [[ pour citer une page'
+    : 'Précisions, référence… [[ pour citer une page';
+  $('e-notes-suggest').hidden = true;
   $('e-subs-field').hidden = rdv;
 }
 
@@ -1273,6 +1276,34 @@ function setupSheet() {
 setupSearch();
 
 const notes = initNotes({ state, store, taskRow, openTask: openSheet, toggleTask: toggle, refresh, show, toast, appHead: (note) => jobs.pageHead(note) });
+linkify = (text) => notes.detail(text);
+
+// Dans le détail de la fiche, « [[ » propose les pages et les candidatures, comme dans une note.
+function suggestDetailLink() {
+  const el = $('e-notes');
+  const box = $('e-notes-suggest');
+  const before = el.value.slice(0, el.selectionStart);
+  const m = before.match(/\[\[([^\[\]\n|]*)$/);
+  const found = m ? notes.linkChoices(m[1].trim().toLowerCase()) : [];
+  box.hidden = !found.length;
+  box.replaceChildren(...found.map((x) => h('button', {
+    type: 'button', class: 'chip page' + (x.job ? ' is-job' : ''),
+    onclick: (e) => {
+      e.preventDefault();
+      // Le lien remplace tout ce qui se trouve entre [[ et ]].
+      let rest = el.value.slice(el.selectionEnd);
+      const close = rest.match(/^[^\[\]\n]*\]\]/);
+      if (close) rest = rest.slice(close[0].length);
+      const head = before.slice(0, m.index) + `[[${x.title}]]`;
+      el.value = head + rest;
+      el.focus();
+      el.setSelectionRange(head.length, head.length);
+      box.hidden = true;
+    },
+  }, h('span', { class: 'wl-icon', html: NOTE_SVG }), x.title)));
+}
+for (const type of ['input', 'keyup', 'click']) $('e-notes').addEventListener(type, suggestDetailLink);
+$('e-notes-suggest').addEventListener('pointerdown', (e) => e.preventDefault()); // le champ garde le curseur
 initKbd(h);
 graph = initGraph({
   state, h,

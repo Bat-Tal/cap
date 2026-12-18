@@ -7,7 +7,7 @@ import { $, h, NOTE_SVG, LINK_SVG } from './ui.js';
 import { today, label, timeOf } from './dates.js';
 import { DOMAINS } from './store.js';
 import { findMarker, stripMarker, domainChoices, dateChoices } from './markers.js';
-import { renderBody, renderLine, isNested, ownedLines, indentOf, highlight, linkedTitles, LINK_RE, TASK_RE, taskTitles, maskLinks } from './render.js';
+import { renderBody, renderLine, inline, isNested, ownedLines, indentOf, highlight, linkedTitles, LINK_RE, TASK_RE, taskTitles, maskLinks } from './render.js';
 
 const OPEN_KEY = 'cap.notes.open';
 const RECENT_KEY = 'cap.notes.recent';
@@ -95,6 +95,20 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     return [...state.notes, ...(app ? state.appNotes : [])].filter((n) =>
       n.id !== note.id && n.id !== parentOf(note) && parentOf(n) !== note.id && linkedTitles(n.body).some((x) => names.includes(x)),
     ).sort(byTitle);
+  }
+
+  // Tâches et rendez-vous dont le détail cite [[cette page]]. Ceux déjà rangés dans la page n'y figurent pas :
+  // ils sont dans ses tâches.
+  function citedBy(note) {
+    const app = note.app_id ? state.apps.find((a) => a.id === note.app_id) : null;
+    const names = (app ? [appLabel(app), linkName(app.title)] : [note.title.trim()]).map((x) => x.toLowerCase()).filter(Boolean);
+    if (!names.length) return [];
+    const seen = new Set();
+    return [...(state.events ?? []), ...state.tasks].filter((t) => {
+      if (seen.has(t.id) || t.note_id === note.id) return false;
+      seen.add(t.id);
+      return linkedTitles(t.notes).some((x) => names.includes(x));
+    }).sort((a, b) => Number(!!a.done) - Number(!!b.done) || (a.due ?? '9999').localeCompare(b.due ?? '9999'));
   }
 
   // Position d'un titre écrit en clair dans un texte (hors des liens déjà faits), ou -1.
@@ -799,15 +813,26 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
 
     // Rétroliens
     const back = backlinks(note);
-    $('note-backlinks-wrap').hidden = !back.length;
-    $('note-backlinks-title').dataset.n = back.length;
+    const cited = citedBy(note);
+    const events = new Set(state.events ?? []);
+    $('note-backlinks-wrap').hidden = !back.length && !cited.length;
+    $('note-backlinks-title').dataset.n = back.length + cited.length;
     $('note-backlinks').replaceChildren(
-      h('div', { class: 'card' }, back.map((b) =>
-        h('button', { class: 'page-row', onclick: () => go(b.id) },
-          h('span', { class: 'tree-icon link', html: LINK_SVG }),
-          h('span', { class: 'tree-name' }, name(b)),
-          h('span', { class: 'go' }, '›'),
-        ))),
+      h('div', { class: 'card' },
+        back.map((b) =>
+          h('button', { class: 'page-row', onclick: () => go(b.id) },
+            h('span', { class: 'tree-icon link', html: LINK_SVG }),
+            h('span', { class: 'tree-name' }, name(b)),
+            h('span', { class: 'go' }, '›'),
+          )),
+        // Une tâche ou un rendez-vous qui cite la page dans son détail : un toucher ouvre sa fiche.
+        cited.map((t) =>
+          h('button', { class: 'page-row cited' + (t.done ? ' done' : ''), onclick: () => openTask(t) },
+            h('span', { class: 'cited-ico', 'aria-hidden': 'true' }, events.has(t) ? '📅' : t.done ? '☑' : '☐'),
+            h('span', { class: 'tree-name' }, t.title,
+              h('small', {}, [events.has(t) ? 'Rendez-vous' : 'Tâche', t.due && label(t.due), t.done && 'fait'].filter(Boolean).join(' · '))),
+            h('span', { class: 'go' }, '›'),
+          ))),
     );
 
     // Emplacement : toutes les notes sauf elle-même et ses propres sous-pages.
@@ -1363,5 +1388,30 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     return true;
   }
 
-  return { renderList, renderTasks, open, leave, home, forget, inJobs, moveTaskLine, lineAfterTask, current: () => current };
+  // Hors d'une page (détail d'une tâche ou d'un rendez-vous) : les [[liens]] s'affichent et s'ouvrent pareil.
+  const looseCtx = {
+    resolve: (title) => byName(title) ?? (appByName(title) ? { pending: true } : null),
+    isChild: () => false,
+    onLink: async (title, target) => {
+      if (target && !target.pending) return open(target.id);
+      const app = appByName(title);
+      const made = app
+        ? pageOfApp(app) ?? await store.addNote({ title: app.title, body: app.notes ?? '', app_id: app.id })
+        : await store.addNote({ title, parent_id: null });
+      await refresh();
+      open(made.id);
+    },
+  };
+  const detail = (text) => inline(text ?? '', looseCtx);
+  // Ce que « [[ » propose : les pages, puis les candidatures en cours sous la forme « Société · Poste ».
+  function linkChoices(q) {
+    const jobsFound = state.apps.filter((a) => !a.closed && appLabel(a)).map((a) => ({ title: appLabel(a), job: true }));
+    return [...state.notes.filter((n) => n.title).map((n) => ({ title: n.title, job: false })), ...jobsFound]
+      .filter((x) => x.title.toLowerCase().includes(q))
+      .sort((a, b) => Number(!a.title.toLowerCase().startsWith(q)) - Number(!b.title.toLowerCase().startsWith(q))
+        || (q ? 0 : Number(a.job) - Number(b.job)) || byTitle(a, b))
+      .slice(0, 6);
+  }
+
+  return { renderList, renderTasks, open, leave, home, forget, inJobs, moveTaskLine, lineAfterTask, detail, linkChoices, current: () => current };
 }

@@ -1118,3 +1118,12 @@ body.ios .kbd-bar .kbd-done { display: none; }
 #note-tasks-head.folded .note-done-toggle,
 #note-backlinks-title.folded + div,
 #note-suggested-title.folded + div { display: none; }
+
+/* Liens dans le détail d'une tâche : à la taille du détail ; les propositions collées sous le champ. */
+.detail .wikilink { font-size: inherit; }
+.e-notes-suggest { margin: -6px 0 10px; }
+/* « Mentionnée dans » : une tâche ou un rendez-vous qui cite la page. */
+.page-row.cited .tree-name { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.page-row.cited small { color: var(--muted); font-size: 13px; font-weight: 400; }
+.page-row.cited.done .tree-name { color: var(--muted); }
+.cited-ico { flex: none; width: 20px; text-align: center; font-size: 15px; }
