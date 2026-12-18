@@ -114,6 +114,8 @@ export function initGraph({ state, h, openNote, openApp }) {
       const i = order.indexOf(n.top);
       n.color = i < 0 ? null : PALETTE[i % PALETTE.length];
       n.group = i < 0 ? 'lone' : 'top:' + n.top;
+      // Une page seule à la racine n'est pas un dossier : son nom s'efface comme celui d'une page, pas en dernier.
+      if (i < 0) n.depth = 1;
     }
     folders = order.map((id, i) => ({ id: 'top:' + id, label: tops.get(id) || 'Sans titre', color: PALETTE[i % PALETTE.length] }));
     const lone = nodes.some((n) => n.group === 'lone');
@@ -168,10 +170,19 @@ export function initGraph({ state, h, openNote, openApp }) {
     }
     for (const n of notes) if (parent(n)) add(byId.get(n.id), byId.get(parent(n)), 'tree');
     // Une page rangée sous une candidature tient à son annonce.
+    // Elle est un cran plus profonde que l'annonce (et ses propres sous-pages encore un cran) : son nom
+    // s'efface donc avant celui de l'annonce quand on s'éloigne, au lieu de rester comme un dossier.
+    const under = new Map();
     for (const n of notes) {
       const page = n.parent_id && !byId.has(n.parent_id) && state.appNotes.find((p) => p.id === n.parent_id);
       const to = page && nodes.find((x) => x.id === 'app:' + page.app_id);
       if (to) add(byId.get(n.id), to, 'tree');
+      if (page) under.set(n.id, to ?? { depth: 1 }); // annonces masquées : même profondeur qu'avec
+    }
+    for (const n of notes) {
+      const node = byId.get(n.id);
+      const to = under.get(node.top);
+      if (to) node.depth += to.depth + 1;
     }
     // Même société : les annonces se tiennent entre elles.
     for (const group of firms.values()) {
