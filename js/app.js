@@ -120,7 +120,8 @@ function taskRow(task, { showDate = true, showNote = true, stay = false, inline 
       oncontextmenu: (e) => { e.preventDefault(); clearTimeout(timer); if (!held && !task.done) hold(); },
       onclick: (e) => { e.stopPropagation(); if (held) { held = false; return; } toggle(task, e.currentTarget, stay); },
     }, h('i', { html: doing ? HOURGLASS_SVG : CHECK_SVG })),
-    h('div', {
+    // Dans le texte d'une note, toucher le titre rouvre la ligne en écriture : la fiche passe par le bouton « ⋯ ».
+    h('div', inline ? { class: 'body' } : {
       class: 'body', role: 'button', tabindex: '0',
       onclick: (e) => { e.stopPropagation(); openSheet(task); },
       onkeydown: (e) => { if (e.key === 'Enter') openSheet(task); },
@@ -139,6 +140,10 @@ function taskRow(task, { showDate = true, showNote = true, stay = false, inline 
         onclick: (e) => { e.stopPropagation(); notes.open(note.id); },
       }, h('span', { html: NOTE_SVG }), noteLabel),
     ),
+    inline && h('button', {
+      type: 'button', class: 'task-more', 'aria-label': 'Ouvrir la fiche de la tâche', title: 'Ouvrir la fiche',
+      onclick: (e) => { e.stopPropagation(); openSheet(task); },
+    }, '⋯'),
   );
 }
 
@@ -858,7 +863,10 @@ function setupSheet() {
 
   $('e-delete').addEventListener('click', async () => {
     if (!confirm(state.editKind === 'rdv' ? 'Supprimer ce rendez-vous ?' : 'Supprimer cette tâche ?')) return;
+    const gone = state.tasks.find((x) => x.id === state.editing);
     await store.remove(state.editing);
+    // Sa ligne quitte aussi le texte de sa note, sinon la tâche y renaîtrait.
+    if (gone?.note_id) await notes.moveTaskLine(gone.note_id, gone.title, null);
     sheet.close();
     await refresh();
   });
@@ -904,15 +912,10 @@ function setupSheet() {
     if (rdv && before?.done && due && due >= today()) patch.done = false;
     await store.update(state.editing, patch);
     // Tâche renommée : la ligne « [ ] … » qui la place dans le texte de sa note suit.
-    const home = before?.note_id && state.notes.find((n) => n.id === before.note_id);
-    if (home && before.title !== title) {
-      const body = home.body.split('\n').map((line) => {
-        const m = line.match(TASK_RE);
-        return m && m[1].toLowerCase() === before.title.trim().toLowerCase()
-          ? line.slice(0, line.lastIndexOf(m[1])) + title
-          : line;
-      }).join('\n');
-      if (body !== home.body) await store.updateNote(home.id, { body });
+    // Tâche rattachée à une autre note : la ligne quitte l'ancienne.
+    if (before?.note_id) {
+      const moved = patch.note_id !== before.note_id;
+      if (moved || before.title.trim() !== title) await notes.moveTaskLine(before.note_id, before.title, moved ? null : title);
     }
     sheet.close();
     await refresh();

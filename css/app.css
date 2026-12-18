@@ -481,6 +481,12 @@ button:disabled { opacity: .5; }
 .ln-edit .suggest { margin: 8px 0 4px; }
 .ln-attrs { display: flex; gap: 12px; margin: 4px 0 0; font-size: 13px; color: var(--muted); }
 .ln-attrs:empty { display: none; }
+/* Tâche posée dans le texte : le titre s'écrit, la fiche s'ouvre par « ⋯ » (au survol ; toujours là au doigt). */
+.task.inline .body { cursor: text; }
+.task-more { align-self: flex-start; flex: none; width: 36px; height: calc(1lh + 12px); border: 0; background: none; color: var(--muted); font-size: 20px; line-height: 1; border-radius: 8px; cursor: pointer; opacity: 0; }
+.ln-task:hover .task-more, .task-more:focus-visible { opacity: 1; }
+.task-more:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
+@media (hover: none) { .task-more { opacity: .55; } }
 .ln-attrs > span { display: inline-flex; align-items: center; gap: 6px; }
 .add .suggest { margin: 0 0 10px; }
 .fav { font-size: 22px; min-width: 40px; color: var(--muted); }

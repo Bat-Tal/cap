@@ -4,7 +4,7 @@
 // Les tâches affichées dans une note sont les mêmes objets que dans la to-do : un seul état, partout.
 
 import { $, h, NOTE_SVG, LINK_SVG } from './ui.js';
-import { today, label } from './dates.js';
+import { today, label, timeOf } from './dates.js';
 import { DOMAINS } from './store.js';
 import { findMarker, stripMarker, domainChoices, dateChoices } from './markers.js';
 import { renderBody, renderLine, highlight, linkedTitles, LINK_RE, TASK_RE, taskTitles, maskLinks } from './render.js';
@@ -151,13 +151,21 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
       made = true;
     }
     const mine = new Map(tasksOf(note.id).map((t) => [t.title.trim().toLowerCase(), t]));
+    const inBody = new Set(taskTitles(body).map((x) => x.toLowerCase()));
     for (const title of taskTitles(body)) {
       const key = title.toLowerCase();
       const extra = subs.get(key) ?? [];
-      const t = mine.get(key);
-      // Domaine et date choisis en tapant # ou | sur la ligne.
-      const attrs = pending.get(note.id + '\n' + key);
+      let t = mine.get(key);
+      // Domaine et date choisis en tapant # ou | sur la ligne ; « from » : la tâche que cette ligne
+      // désignait avant qu'on en réécrive le titre, qui est alors renommée au lieu d'être doublée.
+      const { from, ...attrs } = pending.get(note.id + '\n' + key) ?? {};
       pending.delete(note.id + '\n' + key);
+      const old = from && tasksOf(note.id).find((x) => x.id === from);
+      if (old && (t === old || (!t && !inBody.has(old.title.trim().toLowerCase())))) {
+        attrs.title = title;
+        t = old;
+        mine.set(key, old);
+      }
       if (!t) {
         mine.set(key, await store.add({ title, note_id: note.id, domain: domainOf(note), due: null, ...attrs, notes: extra.join('\n') }));
         made = true;
@@ -169,7 +177,7 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
         if (fresh.length) await store.update(t.id, { notes: [t.notes, ...fresh].filter(Boolean).join('\n') });
         made = true;
       }
-      if (attrs) {
+      if (Object.keys(attrs).length) {
         await store.update(t.id, attrs);
         made = true;
       }
@@ -280,8 +288,8 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     task: (title) => {
       const t = tasksOf(note.id).find((x) => x.title.trim().toLowerCase() === title.toLowerCase());
       if (t) return taskRow(t, { showNote: false, stay: true, inline: true });
-      // Ligne tout juste écrite, pas encore devenue une tâche : un tap la crée et réagit comme une vraie
-      // (le rond la coche, le titre ouvre sa fiche) au lieu de rouvrir la ligne en écriture.
+      // Ligne tout juste écrite, pas encore devenue une tâche : le rond et le bouton « ⋯ » la créent
+      // puis réagissent comme sur une vraie (cocher, ouvrir la fiche). Le titre, lui, rouvre la ligne.
       const tap = (then) => async (e) => {
         e.stopPropagation();
         const made = await adopt(title);
@@ -292,7 +300,8 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
           class: 'check', 'aria-label': 'Marquer comme fait',
           onclick: tap((made) => toggleTask(made, $('note-view').querySelector(`.task[data-id="${made.id}"] .check`), true)),
         }, h('i')),
-        h('div', { class: 'body', role: 'button', tabindex: '0', onclick: tap(openTask) }, h('span', { class: 'title' }, title)));
+        h('div', { class: 'body' }, h('span', { class: 'title' }, title)),
+        h('button', { type: 'button', class: 'task-more', 'aria-label': 'Ouvrir la fiche de la tâche', title: 'Ouvrir la fiche', onclick: tap(openTask) }, '⋯'));
     },
   });
 
@@ -361,6 +370,13 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
   function closeEditor() {
     if (lineIdx === null) return;
     stash();
+    // Une case « [ ] » restée vide (posée par Entrée après une tâche) ne traîne pas dans le texte.
+    const all = lines();
+    if (/^\s*(?:[-*•]\s+)?\[[ xX]?\]\s+$/.test(all[lineIdx] ?? '')) {
+      all[lineIdx] = '';
+      setLines(all);
+      touched();
+    }
     const note = get(current);
     park();
     const el = note ? renderLine(lines()[lineIdx] ?? '', ctxOf(note)) : h('div', { class: 'ln' });
@@ -374,20 +390,25 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
   // que la ligne devienne (ou retrouve) sa tâche dans syncTasks().
   const pending = new Map();
   function stash() {
-    const attrs = ta?.attrs;
-    const title = attrs && (lines()[lineIdx] ?? '').match(TASK_RE)?.[1];
+    const title = ta && (lines()[lineIdx] ?? '').match(TASK_RE)?.[1];
     if (!title || !current) return;
+    const renamed = ta.task && ta.task.title.trim() !== title;
+    if (!ta.attrs && !renamed) return;
     const key = current + '\n' + title.toLowerCase();
-    pending.set(key, { ...pending.get(key), ...attrs });
+    pending.set(key, { ...pending.get(key), ...ta.attrs, ...(renamed ? { from: ta.task.id } : {}) });
   }
 
-  // Sous la ligne en cours : le rappel de ce qui vient d'être choisi.
+  // Sous la ligne en cours : les propriétés de la tâche, avec ce qui vient d'être choisi par # ou |.
   function paintAttrs() {
-    const a = ta?.attrs ?? {};
+    const t = ta?.task;
+    const a = { ...(t ? { domain: t.domain, due: t.due } : {}), ...ta?.attrs };
     const d = DOMAINS.find((x) => x.id === a.domain);
     wrap?.querySelector('.ln-attrs')?.replaceChildren(...[
       d && h('span', {}, h('span', { class: 'dot ' + d.id }), d.label),
-      'due' in a && h('span', {}, a.due ? '📅 ' + label(a.due) : 'Sans date'),
+      a.due ? h('span', {}, '📅 ' + label(a.due)) : ta?.attrs && 'due' in ta.attrs && h('span', {}, 'Sans date'),
+      t?.remind_at && !t.done && h('span', {}, '🔔 ' + timeOf(t.remind_at)),
+      t?.repeat && h('span', { title: 'Se répète' }, '↻'),
+      t?.done && h('span', {}, '✓ Fait'),
     ].filter(Boolean));
   }
 
@@ -450,6 +471,9 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     lineIdx = i;
     const me = h('textarea', { class: 'ln-input', rows: '1', 'aria-label': 'Ligne de la note', autocapitalize: 'sentences' });
     me.value = arr[i];
+    // La tâche que cette ligne désigne déjà : ses propriétés s'affichent, et réécrire le titre la renomme.
+    const was = arr[i].match(TASK_RE)?.[1].toLowerCase();
+    me.task = (was && tasksOf(note.id).find((x) => x.title.trim().toLowerCase() === was)) || null;
     ta = me;
     hl = h('div', { class: 'ln-hl', 'aria-hidden': 'true' });
     wrap = h('div', { class: 'ln ln-edit' }, h('div', { class: 'ln-box' }, hl, me), h('div', { class: 'ln-attrs' }), sug);
@@ -458,6 +482,7 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     const old = view.children[i];
     if (old) old.replaceWith(wrap); else view.replaceChildren(wrap);
     paint();
+    paintAttrs();
     me.focus();
     const c = caret ?? me.value.length;
     me.setSelectionRange(c, c);
@@ -985,5 +1010,23 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     return { favs, recents };
   }
 
-  return { renderList, renderTasks, open, leave, home, forget, inJobs, current: () => current };
+  // Une tâche renommée, supprimée ou déliée depuis sa fiche : sa ligne « [ ] … » dans le texte suit.
+  // « to » vide retire la ligne. Vaut pour une note comme pour la page d'une candidature, ouverte ou non.
+  async function moveTaskLine(id, from, to) {
+    const note = get(id);
+    if (!note || !from?.trim()) return;
+    if (id === current) { quitEditor(); await save(); }
+    const key = from.trim().toLowerCase();
+    const body = note.body.split('\n').flatMap((line) => {
+      const m = line.match(TASK_RE);
+      if (!m || m[1].toLowerCase() !== key) return [line];
+      return to ? [line.slice(0, line.lastIndexOf(m[1])) + to] : [];
+    }).join('\n');
+    if (body === note.body) return;
+    await store.updateNote(id, { body });
+    note.body = body;
+    if (id === current) holder.value = body;
+  }
+
+  return { renderList, renderTasks, open, leave, home, forget, inJobs, moveTaskLine, current: () => current };
 }
