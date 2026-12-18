@@ -42,9 +42,10 @@ function inline(text, ctx) {
         onclick: (e) => { e.stopPropagation(); ctx.onLink(title, target); },
       }, isPage && h('span', { class: 'wl-icon', html: NOTE_SVG }), alias || title));
     } else if (m[2]) {
-      out.push(h('strong', {}, tok.slice(2, -2)));
+      // Un [[lien]] écrit dans un passage en gras ou en italique reste un lien.
+      out.push(h('strong', {}, inline(tok.slice(2, -2), ctx)));
     } else if (m[3]) {
-      out.push(h('em', {}, tok.slice(1, -1)));
+      out.push(h('em', {}, inline(tok.slice(1, -1), ctx)));
     } else {
       out.push(h('a', { href: tok, target: '_blank', rel: 'noopener', onclick: (e) => e.stopPropagation() }, tok));
     }

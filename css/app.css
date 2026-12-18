@@ -1102,3 +1102,19 @@ body.ios .kbd-bar .kbd-done { display: none; }
 .note-tasks-head #note-tasks-title { margin-right: auto; }
 .note-done-toggle { font: inherit; font-size: 12px; text-transform: none; letter-spacing: 0; font-weight: 600; color: var(--accent); background: none; padding: 0; }
 .note-done-toggle[hidden] { display: none; }
+
+/* Rubriques du bas d'une page : le titre replie et déplie son contenu. */
+.fold-title { cursor: pointer; user-select: none; -webkit-user-select: none; }
+.fold-title::before {
+  content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 8px 2px 2px;
+  border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); transition: transform .15s;
+}
+.folded.fold-title::before, .folded > .fold-title::before { transform: rotate(-45deg); margin-bottom: 1px; }
+.folded.fold-title[data-n]::after { content: ' · ' attr(data-n); font-weight: 600; }
+#note-children-title.folded:not([hidden]) ~ #note-children,
+#note-children-title.folded:not([hidden]) ~ #note-add-child,
+#note-tasks-head.folded:not([hidden]) ~ #note-tasks,
+#note-tasks-head.folded:not([hidden]) ~ #note-add,
+#note-tasks-head.folded .note-done-toggle,
+#note-backlinks-title.folded + div,
+#note-suggested-title.folded + div { display: none; }

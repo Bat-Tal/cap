@@ -404,6 +404,7 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     const rest = kids.filter((k) => !cited.has(k.title.trim().toLowerCase()));
     $('note-children-title').textContent = rest.length < kids.length ? 'Autres sous-pages' : 'Sous-pages';
     $('note-children-title').hidden = !rest.length;
+    $('note-children-title').dataset.n = rest.length;
     $('note-children').replaceChildren(
       rest.length
         ? h('div', { class: 'card' }, rest.map((k) => {
@@ -784,6 +785,7 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     // Liens suggérés
     const ideas = job ? [] : suggestions(note);
     $('note-suggested-wrap').hidden = !ideas.length;
+    $('note-suggested-title').dataset.n = ideas.length;
     $('note-suggested').replaceChildren(
       h('div', { class: 'card' }, ideas.map((s) =>
         h('div', { class: 'page-row idea' },
@@ -798,6 +800,7 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
     // Rétroliens
     const back = backlinks(note);
     $('note-backlinks-wrap').hidden = !back.length;
+    $('note-backlinks-title').dataset.n = back.length;
     $('note-backlinks').replaceChildren(
       h('div', { class: 'card' }, back.map((b) =>
         h('button', { class: 'page-row', onclick: () => go(b.id) },
@@ -1238,6 +1241,35 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
   $('note-new').addEventListener('click', () => newNote(null));
   $('note-add-child').addEventListener('click', () => newNote(current));
   $('note-done-toggle').addEventListener('click', () => { showDone = !showDone; renderTasks(); });
+
+  // Chaque rubrique du bas de page se replie d'un toucher sur son titre ; le choix est gardé sur l'appareil,
+  // le même pour toutes les pages.
+  const FOLD_KEY = 'cap.note.folded';
+  let foldedParts = new Set();
+  try { foldedParts = new Set(JSON.parse(localStorage.getItem(FOLD_KEY) || '[]')); } catch { /* réglage illisible : tout déplié */ }
+  // [clé, élément qui porte l'état, élément à toucher]
+  for (const [key, head, button] of [
+    ['kids', $('note-children-title'), $('note-children-title')],
+    ['tasks', $('note-tasks-head'), $('note-tasks-title')],
+    ['back', $('note-backlinks-title'), $('note-backlinks-title')],
+    ['ideas', $('note-suggested-title'), $('note-suggested-title')],
+  ]) {
+    const paint = () => {
+      head.classList.toggle('folded', foldedParts.has(key));
+      button.setAttribute('aria-expanded', String(!foldedParts.has(key)));
+    };
+    button.classList.add('fold-title');
+    button.setAttribute('role', 'button');
+    button.tabIndex = 0;
+    const flip = () => {
+      if (foldedParts.has(key)) foldedParts.delete(key); else foldedParts.add(key);
+      localStorage.setItem(FOLD_KEY, JSON.stringify([...foldedParts]));
+      paint();
+    };
+    button.addEventListener('click', flip);
+    button.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+    paint();
+  }
 
   $('note-parent').addEventListener('change', async (e) => {
     await save();
