@@ -335,7 +335,7 @@ function taskRow(task, { showDate = true, showNote = true, stay = false, inline 
       onclick: (e) => { e.stopPropagation(); openSheet(task); },
       onkeydown: (e) => { if (e.key === 'Enter') openSheet(task); },
     },
-      h('span', { class: 'title' }, task.title),
+      h('span', { class: 'title' }, linkify(task.title)), // un [[lien]] dans le titre s'affiche et se suit, comme dans le détail
       !inline && text && h('span', { class: 'detail' }, linkify(text)),
       meta.length > 0 && h('span', { class: 'meta' }, meta),
       inline && h('button', {
@@ -418,12 +418,18 @@ function eventRow(ev, { compact = false, showNote = true } = {}) {
   },
     dateBadge(ev.due),
     h('div', { class: 'event-body' },
-      h('span', { class: 'title' }, ev.title),
+      h('span', { class: 'title' }, linkify(ev.title)),
       h('span', { class: 'meta' }, meta),
       !compact && text && h('span', { class: 'detail' }, linkify(text)),
       !compact && pageChips(note, text),
     ),
     soon && h('span', { class: 'soon' }, soon),
+    // Le rendez-vous a eu lieu : un toucher le range dans « Passés » et le retire de l'accueil.
+    h('button', {
+      type: 'button', class: 'event-done' + (ev.done ? ' on' : ''),
+      'aria-label': ev.done ? 'Remettre à venir' : 'Marquer comme fait', title: ev.done ? 'Remettre à venir' : "C'est fait",
+      onclick: (e) => { e.stopPropagation(); toggle(ev, e.currentTarget); },
+    }, h('i', { html: CHECK_SVG })),
   );
 }
 
@@ -855,7 +861,7 @@ async function toggle(task, btn, stay = false) {
   if (finishing && btn) {
     // On laisse le temps de savourer : coche qui rebondit, confettis, puis la ligne s'en va.
     const r = btn.getBoundingClientRect();
-    btn.closest('.task').classList.add('done', stay ? 'just-done-stay' : 'just-done');
+    btn.closest('.task, .event')?.classList.add('done', stay ? 'just-done-stay' : 'just-done');
     confetti(r.left + r.width / 2, r.top + r.height / 2);
     await new Promise((ok) => setTimeout(ok, stay ? 350 : 650));
   }

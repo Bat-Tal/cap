@@ -109,7 +109,7 @@ export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTas
     return [...(state.events ?? []), ...state.tasks].filter((t) => {
       if (seen.has(t.id) || t.note_id === note.id) return false;
       seen.add(t.id);
-      return linkedTitles(t.notes).some((x) => names.includes(x));
+      return linkedTitles(t.title + '\n' + (t.notes ?? '')).some((x) => names.includes(x));
     }).sort((a, b) => Number(!!a.done) - Number(!!b.done) || (a.due ?? '9999').localeCompare(b.due ?? '9999'));
   }
 
@@ -378,7 +378,7 @@ export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTas
           class: 'check', 'aria-label': 'Marquer comme fait',
           onclick: tap((made) => toggleTask(made, $('note-view').querySelector(`.task[data-id="${made.id}"] .check`), true)),
         }, h('i')),
-        h('div', { class: 'body' }, h('span', { class: 'title' }, title),
+        h('div', { class: 'body' }, h('span', { class: 'title' }, detail(title)),
           h('button', { type: 'button', class: 'task-more', 'aria-label': 'Ouvrir la fiche de la tâche', title: 'Ouvrir la fiche', onclick: tap(openTask) }, '⋯')));
     },
   });
@@ -868,7 +868,7 @@ export function initNotes({ state, store, taskRow, eventRow, openTask, toggleTas
         cited.map((t) =>
           h('button', { class: 'page-row cited' + (t.done ? ' done' : ''), onclick: () => openTask(t) },
             h('span', { class: 'cited-ico', 'aria-hidden': 'true' }, events.has(t) ? '📅' : t.done ? '☑' : '☐'),
-            h('span', { class: 'tree-name' }, t.title,
+            h('span', { class: 'tree-name' }, t.title.replace(/\[\[([^\[\]|]*)(?:\|[^\[\]]*)?\]\]/g, '$1'),
               h('small', {}, [events.has(t) ? 'Rendez-vous' : 'Tâche', t.due && label(t.due), t.done && 'fait'].filter(Boolean).join(' · '))),
             h('span', { class: 'go' }, '›'),
           ))),

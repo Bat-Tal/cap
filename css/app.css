@@ -1120,7 +1120,7 @@ body.ios .kbd-bar .kbd-done { display: none; }
 #note-suggested-title.folded + div { display: none; }
 
 /* Liens dans le détail d'une tâche : à la taille du détail ; les propositions collées sous le champ. */
-.detail .wikilink { font-size: inherit; }
+.detail .wikilink, .title .wikilink { font-size: inherit; }
 .e-notes-suggest { margin: -6px 0 10px; }
 /* « Mentionnée dans » : une tâche ou un rendez-vous qui cite la page. */
 .page-row.cited .tree-name { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
@@ -1151,3 +1151,14 @@ body.ios .kbd-bar .kbd-done { display: none; }
 .task.is-rdv .check i { border-radius: 8px; border-color: var(--accent); }
 .ln-box.is-task.is-rdv::before { border-radius: 7px; border-color: var(--accent); }
 .task.is-rdv .event-time { font-weight: 700; color: var(--text); }
+
+/* Rendez-vous : le rond « c'est fait », à droite de la ligne. */
+.event-done { flex: none; align-self: center; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; margin-right: -6px; }
+.event-done i { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--muted); display: flex; align-items: center; justify-content: center; transition: background .15s, border-color .15s, transform .15s; }
+.event-done:active i { transform: scale(.88); }
+.event-done svg { opacity: 0; color: var(--accent-text); }
+.event-done.on i, .event.just-done .event-done i { background: var(--accent); border-color: var(--accent); }
+.event-done.on svg, .event.just-done .event-done svg { opacity: 1; }
+.event.just-done .event-done i { animation: checkpop .4s cubic-bezier(.3,1.6,.5,1); }
+.event.just-done { animation: fadeaway .35s .35s forwards; }
+@media (prefers-reduced-motion: reduce) { .event.just-done, .event.just-done .event-done i { animation: none; } }
