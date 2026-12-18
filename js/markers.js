@@ -31,7 +31,9 @@ export function domainChoices(q) {
   return DOMAINS.filter((d) => plain(d.label).includes(p) || d.id.includes(p));
 }
 
-// Les mêmes raccourcis que l'ajout rapide, plus une date tapée « 25/12 » ou « 25/12/2027 ».
+const DAYS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+
+// Les mêmes raccourcis que l'ajout rapide, plus un jour de la semaine ou une date tapée « 25/12 » ou « 25/12/2027 ».
 export function dateChoices(q) {
   const t = today();
   const p = plain(q);
@@ -41,6 +43,14 @@ export function dateChoices(q) {
     { label: 'Dans 1 semaine', value: addDays(t, 7) },
     { label: 'Sans date', value: null },
   ].filter((c) => plain(c.label).includes(p));
+  // Un jour de la semaine, même abrégé (« ven », « vendredi ») : le prochain, jamais aujourd'hui.
+  if (p.length >= 2) {
+    const now = new Date(t + 'T12:00').getDay();
+    const days = DAYS.map((name, i) => ({ name, value: addDays(t, ((i - now + 7) % 7) || 7) }))
+      .filter((d) => d.name.startsWith(p))
+      .sort((a, b) => (a.value < b.value ? -1 : 1));
+    out.unshift(...days.map((d) => ({ label: label(d.value), value: d.value })));
+  }
   const m = p.match(/^(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2}|\d{4}))?$/);
   if (m) {
     const now = new Date();

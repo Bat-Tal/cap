@@ -3,16 +3,39 @@
 // On déplace la carte, on zoome, on attrape un point pour le secouer, on touche une page pour l'ouvrir.
 import { linkedTitles } from './render.js';
 
-// Les annonces (candidatures) ont leur couleur à elles, et une forme carrée.
-const JOB_COLOR = '#f0a020';
+// Les annonces (candidatures) ont leur couleur à elles (--job, la même que leurs liens dans les notes)
+// et une forme carrée. Chacune porte l'émoticône de son étape, visible dès qu'on zoome assez.
+const STATUS = [
+  { id: 'new', emoji: '👀', label: 'À trier' },
+  { id: 'todo', emoji: '📝', label: 'À envoyer' },
+  { id: 'sent', emoji: '📨', label: 'Envoyée' },
+  { id: 'talk', emoji: '💬', label: 'Entretiens' },
+  { id: 'offer', emoji: '🎉', label: 'Proposition' },
+  { id: 'no', emoji: '❌', label: 'Refusée par la boîte' },
+  { id: 'me', emoji: '🙅', label: 'Refusée par moi' },
+];
+const BY_STAGE = { spotted: 'new', kept: 'todo', ready: 'todo', sent: 'sent', followup: 'sent', interview: 'talk', offer: 'offer' };
+// null : l'annonce reste hors de la carte (écartée dès le tri, avant toute démarche : il y en aurait trop).
+function statusOf(app) {
+  if (app.closed === 'refused') return 'no';
+  if (app.closed) return app.closed === 'dropped' && app.stage && app.stage !== 'spotted' ? 'me' : null;
+  return BY_STAGE[app.stage] ?? 'new';
+}
+const LINES = [
+  { id: 'link', label: 'Liens [[ ]]' },
+  { id: 'firm', label: 'Même société' },
+];
+const FILTER_KEY = 'cap.graph.filters';
 const RANK = { tree: 0, firm: 1, link: 2 }; // quand deux traits relient les mêmes points, le plus fort reste
 const PALETTE = ['#4f8cff', '#2fbf8a', '#a877ff', '#ef5da8', '#22b8cf', '#f0625a'];
 
 export function initGraph({ state, h, openNote, openApp }) {
   const canvas = h('canvas', { class: 'graph-canvas', 'aria-label': 'Carte des liens entre les notes' });
   const stats = h('span', { class: 'sub' });
-  const treeToggle = h('button', { type: 'button', class: 'chip on', 'aria-pressed': 'true' }, 'Rangement');
+  const treeToggle = h('button', { type: 'button', class: 'chip on', 'aria-pressed': 'true' }, 'Arborescence');
   const jobsToggle = h('button', { type: 'button', class: 'chip on graph-jobs', 'aria-pressed': 'true' }, h('i'), 'Annonces');
+  const filterToggle = h('button', { type: 'button', class: 'chip graph-filter-open', 'aria-expanded': 'false' }, 'Filtres');
+  const panel = h('div', { class: 'graph-filters', hidden: '' });
   const pick = h('button', { type: 'button', class: 'graph-pick', hidden: '' });
   const empty = h('div', { class: 'empty graph-empty', hidden: '' }, h('strong', {}, 'Pas encore de carte'), 'Écris [[ dans une note pour la relier à une autre page.');
   const grip = h('div', { class: 'graph-grip', role: 'separator', 'aria-orientation': 'vertical', 'aria-label': 'Largeur de la page et de la carte', title: 'Glisser pour régler la largeur, double-clic pour revenir au milieu' });
@@ -23,12 +46,14 @@ export function initGraph({ state, h, openNote, openApp }) {
       stats,
       h('span', { class: 'spacer' }),
       jobsToggle,
-      treeToggle),
-    h('div', { class: 'graph-stage' }, canvas, empty, pick),
+      treeToggle,
+      filterToggle),
+    h('div', { class: 'graph-stage' }, canvas, empty, pick, panel),
     grip);
   root.hidden = true;
   pick.hidden = true;
   empty.hidden = true;
+  panel.hidden = true;
   document.body.append(root);
   const ctx = canvas.getContext('2d');
 
@@ -36,6 +61,12 @@ export function initGraph({ state, h, openNote, openApp }) {
   let edges = [];
   let showTree = true;
   let showJobs = true;
+  // Ce que les filtres masquent : « top:<id> » un dossier, « lone » les pages hors dossier, « st:<étape> » des
+  // annonces, « link » / « firm » des traits, « alone » les pages sans aucun trait. Gardé sur l'appareil.
+  let off = new Set();
+  try { off = new Set(JSON.parse(localStorage.getItem(FILTER_KEY) || '[]')); } catch { /* réglage illisible : aucun filtre */ }
+  let folders = []; // dossiers de premier niveau présents, pour le panneau des filtres
+  let seenStatus = new Set();
   let split = false; // une note est ouverte à gauche, la carte reste à droite
   let sig = '';
   let kfit = 1;
@@ -82,7 +113,11 @@ export function initGraph({ state, h, openNote, openApp }) {
     for (const n of nodes) {
       const i = order.indexOf(n.top);
       n.color = i < 0 ? null : PALETTE[i % PALETTE.length];
+      n.group = i < 0 ? 'lone' : 'top:' + n.top;
     }
+    folders = order.map((id, i) => ({ id: 'top:' + id, label: tops.get(id) || 'Sans titre', color: PALETTE[i % PALETTE.length] }));
+    const lone = nodes.some((n) => n.group === 'lone');
+    seenStatus = new Set();
     const titles = new Map();
     for (const n of notes) {
       const t = n.title.trim().toLowerCase();
@@ -102,13 +137,15 @@ export function initGraph({ state, h, openNote, openApp }) {
     const jobPages = [];
     if (showJobs) {
       for (const app of state.apps ?? []) {
-        if (app.closed) continue;
+        const status = statusOf(app);
+        if (!status) continue;
+        seenStatus.add(status);
         const was = old.get('app:' + app.id);
         const home = byId.get(app.note_id);
         const a = jobs * 2.39996;
         const label = [app.company, app.title].filter(Boolean).join(' · ') || 'Annonce';
         const node = { id: 'app:' + app.id, app: app.id, job: true, title: label, depth: home ? home.depth + 1 : 1,
-          x: was?.x ?? (home?.x ?? 0) + Math.cos(a) * 30, y: was?.y ?? (home?.y ?? 0) + Math.sin(a) * 30, vx: 0, vy: 0, deg: 0, links: 0, near: new Set(), color: JOB_COLOR };
+          x: was?.x ?? (home?.x ?? 0) + Math.cos(a) * 30, y: was?.y ?? (home?.y ?? 0) + Math.sin(a) * 30, vx: 0, vy: 0, deg: 0, links: 0, near: new Set(), status, group: 'st:' + status, shut: !!app.closed };
         nodes.push(node);
         jobs++;
         if (home) add(node, home, 'tree');
@@ -136,7 +173,17 @@ export function initGraph({ state, h, openNote, openApp }) {
         for (let j = i + 1; j < group.length && (group.length <= 4 || j === i + 1); j++) add(group[i], group[j], 'firm');
       }
     }
-    edges = [...made.values()];
+    // Les filtres : on retire les points masqués, leurs traits, puis les traits d'un type masqué.
+    const gone = new Set(nodes.filter((n) => off.has(n.group)));
+    edges = [...made.values()].filter((e) => !gone.has(e.a) && !gone.has(e.b) && !off.has(e.kind));
+    if (off.has('alone')) {
+      const tied = new Set();
+      for (const e of edges) if (e.kind !== 'tree' || showTree) { tied.add(e.a); tied.add(e.b); }
+      for (const n of nodes) if (!tied.has(n)) gone.add(n);
+    }
+    nodes = nodes.filter((n) => !gone.has(n));
+    jobs = nodes.filter((n) => n.job).length;
+    paintFilters(lone);
     measure();
     sig = signature();
     const links = edges.filter((e) => e.kind !== 'tree').length;
@@ -147,7 +194,7 @@ export function initGraph({ state, h, openNote, openApp }) {
 
   // Ce qui change la carte : les pages, leurs titres, leurs liens, leur rangement, les annonces.
   const signature = () => state.notes.map((n) => n.id + n.title + n.parent_id + linkedTitles(n.body).join()).join('|')
-    + '#' + (state.apps ?? []).map((a) => a.id + a.title + a.company + a.note_id + a.closed).join('|')
+    + '#' + (state.apps ?? []).map((a) => a.id + a.title + a.company + a.note_id + a.closed + a.stage).join('|')
     + '#' + state.appNotes.map((n) => n.id + linkedTitles(n.body).join()).join('|');
 
   // Voisins et taille de chaque point, selon les traits affichés.
@@ -249,7 +296,7 @@ export function initGraph({ state, h, openNote, openApp }) {
       if (v < 0.02) continue;
       const lit = focus && (e.a === focus || e.b === focus);
       ctx.globalAlpha = v * (focus ? (lit ? 1 : 0.1) : e.kind === 'tree' ? 0.4 : 0.75);
-      ctx.strokeStyle = e.kind === 'link' ? colors.accent : e.kind === 'firm' ? JOB_COLOR : colors.line;
+      ctx.strokeStyle = e.kind === 'link' ? colors.accent : e.kind === 'firm' ? colors.job : colors.line;
       ctx.lineWidth = e.kind === 'tree' ? 1.2 : lit ? 2.4 : 1.6;
       ctx.beginPath(); ctx.moveTo(sx(e.a.x), sy(e.a.y)); ctx.lineTo(sx(e.b.x), sy(e.b.y)); ctx.stroke();
     }
@@ -259,8 +306,9 @@ export function initGraph({ state, h, openNote, openApp }) {
       if (n.v < 0.02) continue;
       const lit = !focus || n === focus || focus.near.has(n);
       const r = n.r * scale * grow;
-      ctx.globalAlpha = n.v * (lit ? 1 : 0.18);
-      ctx.fillStyle = n.color ?? colors.muted;
+      // Une annonce refusée reste sur la carte, en plus pâle.
+      ctx.globalAlpha = n.v * (lit ? 1 : 0.18) * (n.shut && n !== focus && n !== selected ? 0.45 : 1);
+      ctx.fillStyle = n.job ? colors.job : n.color ?? colors.muted;
       ctx.beginPath();
       if (n.job) ctx.roundRect(sx(n.x) - r * 0.85, sy(n.y) - r * 0.85, r * 1.7, r * 1.7, r * 0.35);
       else ctx.arc(sx(n.x), sy(n.y), r, 0, 7);
@@ -290,8 +338,62 @@ export function initGraph({ state, h, openNote, openApp }) {
       ctx.fillStyle = strong || n.deg ? colors.text : colors.muted;
       ctx.fillText(text, x, y);
     }
+    // L'étape de chaque annonce, en émoticône sur son coin : elle apparaît avec le nom, quand on a assez zoomé.
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const n of nodes) {
+      if (!n.job || n.v < 0.02) continue;
+      const lit = !focus || n === focus || focus.near.has(n);
+      const show = (focus && lit) || n === selected ? 1 : focus ? 0 : n.tv;
+      if (show < 0.05) continue;
+      const r = n.r * scale * grow;
+      ctx.globalAlpha = show * grow;
+      // Sur une pastille au fond de la carte, pour rester lisible par-dessus les traits.
+      const size = Math.round(13 + 5 * Math.min(1, scale));
+      const x = sx(n.x) + r * 0.85 + size * 0.35; const y = sy(n.y) - r * 0.85 - size * 0.35;
+      ctx.fillStyle = colors.bg;
+      ctx.beginPath(); ctx.arc(x, y, size * 0.72, 0, 7); ctx.fill();
+      ctx.fillStyle = colors.text;
+      ctx.font = `${size}px ${FONT}`;
+      ctx.fillText(STATUS.find((s) => s.id === n.status).emoji, x, y + 1);
+    }
     ctx.globalAlpha = 1;
   }
+
+  // Le panneau des filtres : une puce par dossier, par étape d'annonce, par type de trait.
+  function paintFilters(lone) {
+    const chip = (id, ...inside) => h('button', {
+      type: 'button', class: 'chip' + (off.has(id) ? '' : ' on'), 'aria-pressed': String(!off.has(id)),
+      onclick: () => { if (off.has(id)) off.delete(id); else off.add(id); refilter(); },
+    }, ...inside);
+    const group = (title, chips) => chips.length > 0 && h('div', { class: 'graph-filter-group' }, h('small', {}, title), h('div', { class: 'chips wrap' }, chips));
+    const dot = (color) => h('i', { class: 'graph-dot', style: `background:${color}` });
+    const count = [...off].length;
+    filterToggle.textContent = count ? `Filtres · ${count}` : 'Filtres';
+    filterToggle.classList.toggle('on', count > 0);
+    panel.replaceChildren(...[
+      group('Dossiers', [
+        ...folders.map((f) => chip(f.id, dot(f.color), f.label)),
+        ...(lone ? [chip('lone', dot('var(--muted)'), 'Hors dossier')] : []),
+      ]),
+      showJobs && group('Annonces', STATUS.filter((s) => seenStatus.has(s.id)).map((s) => chip('st:' + s.id, s.emoji + ' ' + s.label))),
+      group('Traits', LINES.map((l) => chip(l.id, l.label))),
+      group('Pages', [chip('alone', 'Sans aucun trait')]),
+      count > 0 && h('button', { type: 'button', class: 'ghost graph-filter-reset', onclick: () => { off.clear(); refilter(); } }, 'Tout afficher'),
+    ].filter(Boolean));
+  }
+  function refilter() {
+    localStorage.setItem(FILTER_KEY, JSON.stringify([...off]));
+    const keep = selected?.id;
+    build();
+    select(nodes.find((n) => n.id === keep) ?? null);
+    alpha = 1;
+    auto = true;
+    track = null;
+  }
+  filterToggle.addEventListener('click', () => {
+    panel.hidden = !panel.hidden;
+    filterToggle.setAttribute('aria-expanded', String(!panel.hidden));
+  });
 
   function loop(t) {
     if (root.hidden) return;
@@ -448,7 +550,7 @@ export function initGraph({ state, h, openNote, openApp }) {
     showTree = !showTree;
     treeToggle.classList.toggle('on', showTree);
     treeToggle.setAttribute('aria-pressed', String(showTree));
-    measure();
+    build(); // « sans aucun trait » dépend des traits affichés
     alpha = 1;
     auto = true;
     track = null;
@@ -491,7 +593,7 @@ export function initGraph({ state, h, openNote, openApp }) {
   const sizes = new ResizeObserver(() => { resize(); });
 
   function open() {
-    colors = { bg: css('--bg'), text: css('--text'), muted: css('--muted'), line: css('--muted'), accent: css('--accent') };
+    colors = { bg: css('--bg'), text: css('--text'), muted: css('--muted'), line: css('--muted'), accent: css('--accent'), job: css('--job') };
     root.hidden = false;
     split = false;
     track = null;
@@ -514,6 +616,8 @@ export function initGraph({ state, h, openNote, openApp }) {
   function close() {
     if (root.hidden) return;
     root.hidden = true;
+    panel.hidden = true;
+    filterToggle.setAttribute('aria-expanded', 'false');
     split = false;
     root.classList.remove('split');
     document.body.classList.remove('graph-split');
@@ -529,7 +633,10 @@ export function initGraph({ state, h, openNote, openApp }) {
     if (root.hidden) open();
     if (note.app_id && !showJobs) jobsToggle.click();
     if (wide()) { enterSplit(); resize(); }
-    const n = nodes.find((x) => x.id === (note.app_id ? 'app:' + note.app_id : note.id));
+    const want = note.app_id ? 'app:' + note.app_id : note.id;
+    let n = nodes.find((x) => x.id === want);
+    // La page demandée est masquée par un filtre : on les lève tous pour la montrer.
+    if (!n && off.size) { off.clear(); refilter(); n = nodes.find((x) => x.id === want); }
     if (!n) return;
     select(n);
     track = n;

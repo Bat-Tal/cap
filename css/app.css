@@ -1030,7 +1030,7 @@ body.ios .kbd-bar .kbd-done { display: none; }
 .graph-pick b { flex: none; color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .graph, .graph-pick { animation: none; } }
 
-.graph-jobs i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: #f0a020; margin-right: 6px; }
+.graph-jobs i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--job); margin-right: 6px; }
 .graph-top .chip:not(.on) { opacity: .55; }
 /* Grand écran : la page ouverte depuis la carte tient à gauche, la carte reste à droite. */
 @media (min-width: 900px) {
@@ -1060,16 +1060,34 @@ body.ios .kbd-bar .kbd-done { display: none; }
 .graph-grip:hover::after, .graph-grip.on::after { opacity: 1; height: 72px; margin-top: -36px; background: var(--accent); }
 
 /* Suggestion d'une autre candidature, dans la page d'une candidature. */
-.chip.page.is-job { border-color: #f0a020; }
+.chip.page.is-job { border-color: var(--job); }
 /* Une suggestion tient toujours sur une ligne, même très longue : la rangée défile de côté. */
 .suggest .chip { white-space: nowrap; max-width: none; }
 .suggest .chip .wl-icon { flex: none; }
 
 /* Candidature dans les résultats de recherche. */
-.found-app-dot { flex: none; width: 12px; height: 12px; border-radius: 4px; background: #f0a020; margin: 4px 4px 0; }
+.found-app-dot { flex: none; width: 12px; height: 12px; border-radius: 4px; background: var(--job); margin: 4px 4px 0; }
 .found-app.closed { opacity: .6; }
 
-/* Lien vers une candidature : l'orange des annonces de la carte, assombri pour rester lisible en texte. */
-.wikilink.to-job, .hl-job { color: color-mix(in srgb, #f0a020 72%, var(--text)); }
-.wikilink.to-job { text-decoration-color: #f0a020; }
-.chip.page.is-job { color: color-mix(in srgb, #f0a020 72%, var(--text)); background: color-mix(in srgb, #f0a020 14%, transparent); }
+/* Lien vers une candidature : exactement l'orange des annonces de la carte (--job). */
+.wikilink.to-job, .hl-job { color: var(--job); }
+.wikilink.to-job { text-decoration-color: var(--job); }
+.chip.page.is-job { color: var(--job); background: color-mix(in srgb, var(--job) 14%, transparent); }
+
+/* L'orange des candidatures, partout le même : carrés de la carte, liens dans les notes, pastilles. */
+:root { --job: #e8890c; }
+@media (prefers-color-scheme: dark) { :root { --job: #f5a12a; } }
+
+/* Carte : panneau des filtres, sous le bouton « Filtres ». */
+.graph-filters {
+  position: absolute; top: 8px; right: 12px; z-index: 3; width: min(360px, calc(100% - 24px)); max-height: calc(100% - 16px); overflow-y: auto;
+  display: flex; flex-direction: column; gap: 12px; padding: 14px;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 10px 30px rgba(0, 0, 0, .14);
+}
+.graph-filters[hidden] { display: none; }
+.graph-filter-group { display: flex; flex-direction: column; gap: 6px; }
+.graph-filter-group small { color: var(--muted); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.graph-filters .chip:not(.on) { opacity: .5; text-decoration: line-through; }
+.graph-dot { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; }
+.graph-filter-reset { align-self: flex-start; min-height: 34px; font-weight: 600; color: var(--accent); }
+.graph-top .chip.graph-filter-open { opacity: 1; color: var(--text); }
