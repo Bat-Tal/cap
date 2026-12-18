@@ -1096,3 +1096,9 @@ body.ios .kbd-bar .kbd-done { display: none; }
 .page-row.idea .tree-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .page-row.idea small { color: var(--muted); font-size: 13px; font-weight: 400; overflow-wrap: anywhere; }
 .page-row.idea mark { background: color-mix(in srgb, var(--link) 18%, transparent); color: var(--text); border-radius: 4px; padding: 0 2px; }
+
+/* Tâches d'une note : bouton qui déplie les terminées, à côté du compteur. */
+.note-tasks-head { align-items: baseline; gap: 10px; }
+.note-tasks-head #note-tasks-title { margin-right: auto; }
+.note-done-toggle { font: inherit; font-size: 12px; text-transform: none; letter-spacing: 0; font-weight: 600; color: var(--accent); background: none; padding: 0; }
+.note-done-toggle[hidden] { display: none; }

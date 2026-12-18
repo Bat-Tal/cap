@@ -19,6 +19,7 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
   let openedTitle = ''; // son titre à l'ouverture, pour répercuter un renommage dans les liens
   let timer = null;
   let dirty = false;
+  let showDone = false; // les tâches terminées sous le texte restent repliées tant qu'on ne les demande pas
   // Écriture ligne par ligne : seule la ligne touchée repasse en texte brut, le reste garde sa mise en forme.
   const holder = $('note-body'); // zone masquée qui porte le texte de travail de la note
   const sug = $('note-suggest');
@@ -766,13 +767,18 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
       Number(a.done) - Number(b.done) || a.created_at.localeCompare(b.created_at));
     const inText = new Set(taskTitles(holder.value).map((t) => t.toLowerCase()));
     const rest = tasks.filter((t) => !inText.has(t.title.trim().toLowerCase()));
-    const done = tasks.filter((t) => t.done).length;
+    // Le compteur ne parle que de ces tâches-là, pas de celles du texte. Les terminées sont repliées au départ.
+    const done = rest.filter((t) => t.done).length;
+    const shown = showDone ? rest : rest.filter((t) => !t.done);
     $('note-tasks-title').textContent = rest.length < tasks.length ? 'Autres tâches' : 'Tâches';
     $('note-tasks-head').hidden = !rest.length;
-    $('note-progress').textContent = tasks.length ? `${done}/${tasks.length}` : '';
-    $('note-progress').className = tasks.length && done === tasks.length ? 'all-done' : '';
+    $('note-progress').textContent = rest.length ? `${done}/${rest.length}` : '';
+    $('note-progress').className = rest.length && done === rest.length ? 'all-done' : '';
+    $('note-done-toggle').hidden = !done;
+    $('note-done-toggle').textContent = showDone ? 'Masquer les terminées' : done > 1 ? `Voir les ${done} terminées` : 'Voir la terminée';
+    $('note-done-toggle').setAttribute('aria-expanded', String(showDone));
     $('note-tasks').replaceChildren(
-      rest.length ? h('div', { class: 'card' }, rest.map((t) => taskRow(t, { showNote: false, stay: true }))) : '',
+      shown.length ? h('div', { class: 'card' }, shown.map((t) => taskRow(t, { showNote: false, stay: true }))) : '',
     );
 
     // Liens suggérés
@@ -1231,6 +1237,7 @@ export function initNotes({ state, store, taskRow, openTask, toggleTask, refresh
 
   $('note-new').addEventListener('click', () => newNote(null));
   $('note-add-child').addEventListener('click', () => newNote(current));
+  $('note-done-toggle').addEventListener('click', () => { showDone = !showDone; renderTasks(); });
 
   $('note-parent').addEventListener('change', async (e) => {
     await save();
