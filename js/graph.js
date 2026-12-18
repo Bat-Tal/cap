@@ -76,15 +76,15 @@ export function initGraph({ state, h, openNote, openApp }) {
   // Écartement des points, réglé au curseur : 0 au milieu (la distance d'origine), de -1 (serré) à 1 (écarté).
   let gap = Number(localStorage.getItem(GAP_KEY)) || 0;
   const spread = () => 2.5 ** Math.max(-1, Math.min(1, gap));
-  const gapInput = h('input', { type: 'range', min: '-1', max: '1', step: '0.05', 'aria-label': 'Écartement des points' });
+  const gapInput = h('input', { type: 'range', min: '-1', max: '1', step: '0.05', 'aria-label': 'Longueur des traits' });
   gapInput.value = String(gap);
   gapInput.addEventListener('input', () => {
     gap = Number(gapInput.value);
     localStorage.setItem(GAP_KEY, String(gap));
     alpha = Math.max(alpha, 0.7); // la carte se replace tout de suite, sous le doigt
   });
-  const gapRow = h('div', { class: 'graph-filter-group graph-gap' }, h('small', {}, 'Écartement'),
-    h('div', { class: 'graph-gap-row' }, h('span', {}, 'Serré'), gapInput, h('span', {}, 'Écarté')));
+  const gapRow = h('div', { class: 'graph-filter-group graph-gap' }, h('small', {}, 'Longueur des traits'),
+    h('div', { class: 'graph-gap-row' }, h('span', {}, 'Courts'), gapInput, h('span', {}, 'Longs')));
   let view = { k: 1, x: 0, y: 0 }; // zoom et décalage ; l'origine du monde est au centre de l'écran
   let auto = true; // tant qu'on n'a pas bougé la carte, elle se cadre toute seule
   let hover = null;
@@ -263,8 +263,10 @@ export function initGraph({ state, h, openNote, openApp }) {
   function tick() {
     const n = nodes.length;
     const sp = spread();
-    const push = 2400 * sp * sp; // la répulsion suit, pour que la carte garde sa forme en changeant d'échelle
-    const far = 160000 * sp * sp;
+    // Seule la longueur des traits change : la répulsion reste la même, sinon tout grandirait d'un bloc
+    // et le curseur ferait la même chose que le zoom. Serré, les pages se regroupent autour de ce qui les relie.
+    const push = 2400;
+    const far = 160000;
     for (let i = 0; i < n; i++) {
       const a = nodes[i];
       for (let j = i + 1; j < n; j++) {
@@ -322,13 +324,13 @@ export function initGraph({ state, h, openNote, openApp }) {
   // Les seuils se répartissent entre deux bornes fixes selon la profondeur de la carte : avec trois niveaux
   // ou avec six, le plus profond a son nom à 1,5 fois le zoom où tout tient à l'écran, jamais plus tard.
   const TEXT_FROM = 0.55; const TEXT_TO = 1.5;
-  const BUBBLE_FROM = 0.4; const BUBBLE_TO = 0.9;
+  const BUBBLE_FROM = 0.3; const BUBBLE_TO = 0.9;
   const textAt = (d, deep) => (d < 1 ? 0 : deep <= 1 ? TEXT_FROM : TEXT_FROM + (TEXT_TO - TEXT_FROM) * (d - 1) / (deep - 1));
-  const bubbleAt = (d, deep) => (d < 2 ? 0 : deep <= 2 ? BUBBLE_FROM : BUBBLE_FROM + (BUBBLE_TO - BUBBLE_FROM) * (d - 2) / (deep - 2));
+  // Seuls les dossiers de premier niveau restent toujours : de très loin, leurs pages s'effacent aussi, pas seulement les annonces.
+  const bubbleAt = (d, deep) => (d < 1 ? 0 : deep <= 1 ? BUBBLE_FROM : BUBBLE_FROM + (BUBBLE_TO - BUBBLE_FROM) * (d - 1) / (deep - 1));
   const ramp = (z, at) => (at ? Math.max(0, Math.min(1, (z - at) / 0.2)) : 1);
   function visibility(focus) {
-    // Le détail se dose sur la carte à son écartement d'origine : serrer les points ne retarde pas les noms.
-    const z = view.k / (kfit * spread());
+    const z = view.k / kfit;
     const all = nodes.length <= 25;
     let deep = 0;
     for (const n of nodes) deep = Math.max(deep, n.depth ?? 0);
