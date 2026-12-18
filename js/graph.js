@@ -353,6 +353,7 @@ export function initGraph({ state, h, openNote, openApp }) {
   }
 
   const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  const DIM = 0.38; // ce qui reste d'un point hors du réseau mis en avant
   function draw(t) {
     // La page ouverte ou survolée met son réseau en avant : elle et ses pages reliées restent nettes, le reste s'estompe.
     const focus = hover ?? selected;
@@ -365,7 +366,7 @@ export function initGraph({ state, h, openNote, openApp }) {
       const v = Math.min(e.a.v, e.b.v);
       if (v < 0.02) continue;
       const lit = focus && (e.a === focus || e.b === focus);
-      ctx.globalAlpha = v * (focus ? (lit ? 1 : 0.1) : e.kind === 'tree' ? 0.4 : 0.75);
+      ctx.globalAlpha = v * (focus ? (lit ? 1 : DIM * 0.6) : e.kind === 'tree' ? 0.4 : 0.75);
       ctx.strokeStyle = e.kind === 'link' ? colors.accent : e.kind === 'firm' ? colors.job : colors.line;
       ctx.lineWidth = e.kind === 'tree' ? 1.2 : lit ? 2.4 : 1.6;
       ctx.beginPath(); ctx.moveTo(sx(e.a.x), sy(e.a.y)); ctx.lineTo(sx(e.b.x), sy(e.b.y)); ctx.stroke();
@@ -377,7 +378,7 @@ export function initGraph({ state, h, openNote, openApp }) {
       const lit = !focus || n === focus || focus.near.has(n);
       const r = n.r * scale * grow;
       // Une annonce refusée reste sur la carte, en plus pâle.
-      ctx.globalAlpha = n.v * (lit ? 1 : 0.18) * (n.shut && n !== focus && n !== selected ? 0.45 : 1);
+      ctx.globalAlpha = n.v * (lit ? 1 : DIM) * (n.shut && n !== focus && n !== selected ? 0.45 : 1);
       ctx.fillStyle = n.job ? colors.job : n.color ?? colors.muted;
       ctx.beginPath();
       if (n.job) ctx.roundRect(sx(n.x) - r * 0.85, sy(n.y) - r * 0.85, r * 1.7, r * 1.7, r * 0.35);
@@ -385,7 +386,9 @@ export function initGraph({ state, h, openNote, openApp }) {
       ctx.fill();
       if (n === focus || n === selected) { ctx.lineWidth = 3; ctx.strokeStyle = colors.text; ctx.stroke(); }
       const strong = (focus && lit) || n === selected;
-      if (strong || (!focus && n.tv > 0.05)) labels.push([n, r, strong]);
+      // Hors du réseau mis en avant, les plus gros points gardent leur nom, estompé comme eux : on s'y repère.
+      const big = !n.depth || n.r >= 10;
+      if (strong || ((!focus || big) && n.tv > 0.05)) labels.push([n, r, strong]);
     }
     // Les noms ne se recouvrent jamais : le plus important d'abord (page allumée, puis la moins profonde,
     // puis la plus reliée) ; un nom qui tomberait sur un autre attend qu'on zoome.
@@ -402,7 +405,7 @@ export function initGraph({ state, h, openNote, openApp }) {
       const box = [x - w, y - 2, x + w, y + 18];
       if (!top && taken.some((o) => box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1])) continue;
       taken.push(box);
-      ctx.globalAlpha = (strong ? 1 : n.tv) * grow;
+      ctx.globalAlpha = (strong ? 1 : n.tv * (focus ? DIM : 1)) * grow;
       ctx.lineWidth = 4; ctx.strokeStyle = colors.bg; ctx.lineJoin = 'round';
       ctx.strokeText(text, x, y);
       ctx.fillStyle = strong || n.deg ? colors.text : colors.muted;
